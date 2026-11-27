@@ -53,6 +53,10 @@ export interface ImageTag {
   scans: ScanResult[];
   totalFindings: SeverityCount;
   riskScore: number;
+  gateStatus?: "pass" | "fail" | null;
+  gateBy?: string | null;
+  gateAt?: string | null;
+  gateNote?: string | null;
 }
 
 export interface Application {

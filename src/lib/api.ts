@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { Application, Finding } from "./mock-data";
+import type { Application, Finding, ImageTag } from "./mock-data";
 
 /**
  * Thin API client for the FastAPI backend. All calls are same-origin
@@ -106,6 +106,14 @@ export function deleteApp(id: string) {
 
 export function deleteTag(id: string) {
   return apiSend(`/api/tags/${id}`, "DELETE");
+}
+
+export function setTagGate(id: string, status: "pass" | "fail", note?: string) {
+  return apiSend<ImageTag>(`/api/tags/${id}/gate`, "POST", { status, note });
+}
+
+export function clearTagGate(id: string) {
+  return apiSend<ImageTag>(`/api/tags/${id}/gate`, "DELETE");
 }
 
 export function useScanFindings(scanId: string | undefined) {

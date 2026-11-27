@@ -159,6 +159,12 @@ class ImageTag(Base):
     tag            = Column(String(256), nullable=False)
     digest         = Column(String(256), nullable=True)
     created_at     = Column(DateTime, default=datetime.utcnow)
+    # Vulnerability gate decision for this image tag, set by a security
+    # engineer or admin. "pass" | "fail" | None (not yet reviewed).
+    gate_status    = Column(String(16), nullable=True)
+    gate_by        = Column(String(128), nullable=True)
+    gate_at        = Column(DateTime, nullable=True)
+    gate_note      = Column(Text, nullable=True)
 
     application = relationship("Application", back_populates="image_tags")
     scans = relationship(

@@ -107,6 +107,17 @@ def snapshot_dict(s: ScanSnapshot) -> dict:
     }
 
 
+def _gate_fields(gate_status, gate_by, gate_at, gate_note) -> dict:
+    """The vulnerability-gate decision for an image tag, shared by the detail
+    and list serializers so both expose the same shape."""
+    return {
+        "gateStatus": gate_status,
+        "gateBy": gate_by,
+        "gateAt": iso(gate_at),
+        "gateNote": gate_note,
+    }
+
+
 def tag_dict(t: ImageTag) -> dict:
     all_findings = [f for s in t.scans for f in s.findings]
     total = _counts(all_findings)
@@ -119,6 +130,7 @@ def tag_dict(t: ImageTag) -> dict:
         "scans": [scan_dict(s) for s in t.scans],
         "totalFindings": total,
         "riskScore": risk,
+        **_gate_fields(t.gate_status, t.gate_by, t.gate_at, t.gate_note),
     }
 
 
@@ -173,7 +185,9 @@ def applications_list(db: Session, allowed_names) -> list[dict]:
 
     tag_rows = (
         db.query(ImageTag.id, ImageTag.application_id, ImageTag.tag,
-                 ImageTag.digest, ImageTag.created_at)
+                 ImageTag.digest, ImageTag.created_at,
+                 ImageTag.gate_status, ImageTag.gate_by,
+                 ImageTag.gate_at, ImageTag.gate_note)
         .filter(ImageTag.application_id.in_(app_ids))
         .all()
     )
@@ -251,6 +265,7 @@ def applications_list(db: Session, allowed_names) -> list[dict]:
                 "scans": scan_dicts,
                 "totalFindings": tag_total,
                 "riskScore": scoring.risk_score(tag_open),
+                **_gate_fields(t.gate_status, t.gate_by, t.gate_at, t.gate_note),
             },
             "last_scanned": last_scanned,
         })

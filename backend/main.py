@@ -1115,6 +1115,102 @@ def delete_tag(tag_id: str, db: Session = Depends(get_db), user: User = Depends(
     return {"ok": True}
 
 
+# ── Vulnerability gate (pass/fail) ────────────────────────────────
+
+class GateRequest(BaseModel):
+    status: str = Field(..., description='"pass" or "fail"')
+    note: Optional[str] = Field(None, max_length=1000)
+
+
+@app.post("/api/tags/{tag_id}/gate")
+def set_tag_gate(
+    tag_id: str,
+    body: GateRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission("manage_findings")),
+):
+    """Mark an image tag as pass/fail for the vulnerability review. Only roles
+    with ``manage_findings`` (security engineer and admin) may call this."""
+    status = (body.status or "").strip().lower()
+    if status not in ("pass", "fail"):
+        raise HTTPException(status_code=400, detail="status must be 'pass' or 'fail'")
+    tag = db.query(ImageTag).filter(ImageTag.id == tag_id).first()
+    if not tag or not _app_visible(user, tag.application):
+        raise HTTPException(status_code=404, detail="Tag not found")
+
+    tag.gate_status = status
+    tag.gate_by = user.username
+    tag.gate_at = datetime.utcnow()
+    tag.gate_note = (body.note or "").strip() or None
+    db.commit()
+    db.refresh(tag)
+
+    label = f"{tag.application.name}:{tag.tag}"
+    record_activity(db, "gate", f"Marked {label} as {status.upper()}", actor=user.username)
+    return serializers.tag_dict(tag)
+
+
+@app.delete("/api/tags/{tag_id}/gate")
+def clear_tag_gate(
+    tag_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission("manage_findings")),
+):
+    """Reset an image tag's gate decision back to 'not reviewed'."""
+    tag = db.query(ImageTag).filter(ImageTag.id == tag_id).first()
+    if not tag or not _app_visible(user, tag.application):
+        raise HTTPException(status_code=404, detail="Tag not found")
+    tag.gate_status = None
+    tag.gate_by = None
+    tag.gate_at = None
+    tag.gate_note = None
+    db.commit()
+    db.refresh(tag)
+    label = f"{tag.application.name}:{tag.tag}"
+    record_activity(db, "gate", f"Cleared gate decision for {label}", actor=user.username)
+    return serializers.tag_dict(tag)
+
+
+@app.get("/api/gate-status")
+def gate_status(
+    request: Request,
+    app_name: str,
+    tag: str,
+    db: Session = Depends(get_db),
+    x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
+):
+    """Whether an image tag passed or failed its vulnerability review.
+
+    Authenticated with the same API key as /api/import-scan, so CI can gate a
+    deploy on it. ``status`` is "pass", "fail", or null when not yet reviewed;
+    ``reviewed`` is false until a security engineer/admin has decided.
+    """
+    _authorize_import(request, db, x_api_key)
+
+    app = db.query(Application).filter(Application.name == app_name.strip()).first()
+    if not app:
+        raise HTTPException(status_code=404, detail=f"Application not found: {app_name}")
+    image_tag = (
+        db.query(ImageTag)
+        .filter(ImageTag.application_id == app.id, ImageTag.tag == tag.strip())
+        .first()
+    )
+    if not image_tag:
+        raise HTTPException(status_code=404, detail=f"Tag not found: {app_name}:{tag}")
+
+    return {
+        "app_name": app.name,
+        "tag": image_tag.tag,
+        "status": image_tag.gate_status,
+        "reviewed": image_tag.gate_status is not None,
+        "passed": image_tag.gate_status == "pass",
+        "by": image_tag.gate_by,
+        "at": serializers.iso(image_tag.gate_at),
+        "note": image_tag.gate_note,
+    }
+
+
+
 # ── Read: findings ────────────────────────────────────────────────
 
 def _finding_visible(user: User, finding: Finding) -> bool:
