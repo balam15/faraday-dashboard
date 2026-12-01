@@ -1,433 +1,174 @@
 "use client";
 
-import { getTotalFindings } from "@/lib/mock-data";
+import { useMemo, useState } from "react";
 import { useApplications, useFindings } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/progress";
-import { SeverityCounts } from "@/components/ui/severity-badge";
-import {
-  AlertTriangle,
-  ShieldCheck,
-  AppWindow,
-  ScanLine,
-  TrendingDown,
-  Clock,
-  ChevronRight,
-} from "lucide-react";
-import Link from "next/link";
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-  Legend,
-} from "recharts";
+import { StatCard } from "@/components/ui/stat-card";
+import { Toolbar } from "@/components/ui/toolbar";
+import { AppInventoryTable } from "@/components/app-inventory-table";
+import { appOpenTotal, appMitigated } from "@/lib/app-metrics";
+import { isActive, slaStatus } from "@/lib/finding-utils";
+import { emptySeverityCount, type Severity } from "@/lib/mock-data";
+import { AppWindow, ScanLine, AlertTriangle, ShieldCheck, Clock, TrendingUp } from "lucide-react";
 
-const SEVERITY_COLORS = {
+const SEV_COLOR: Record<Exclude<Severity, "info">, string> = {
   critical: "#d83f50",
   high: "#ed8b40",
   medium: "#e6b33d",
   low: "#4b78dc",
-  info: "#94a3b8",
+};
+const SEV_LABEL: Record<string, string> = {
+  critical: "Critical",
+  high: "High",
+  medium: "Medium",
+  low: "Low",
 };
 
+function pct(n: number, d: number) {
+  return d ? Math.round((n / d) * 1000) / 10 : 0;
+}
+
 export default function DashboardPage() {
-  const { applications: mockApplications } = useApplications();
-  const { findings: allFindings } = useFindings();
-  const totals = getTotalFindings(mockApplications);
-  const mitigatedCount = allFindings.filter(
-    (f) => f.status === "mitigated" || f.status === "accepted",
-  ).length;
-  const openCount = allFindings.filter((f) => f.status === "open").length;
-  const totalFindings =
-    totals.critical + totals.high + totals.medium + totals.low + totals.info;
-  const criticalHighCount = totals.critical + totals.high;
+  const { applications } = useApplications();
+  const { findings } = useFindings();
+  const [filters, setFilters] = useState<Record<string, string>>({ team: "all", type: "all" });
 
-  const appsWithCritical = mockApplications.filter(
-    (a) => a.totalFindings.critical > 0
-  ).length;
+  const teams = useMemo(
+    () => Array.from(new Set(applications.map((a) => a.team).filter(Boolean))) as string[],
+    [applications],
+  );
+  const types = useMemo(() => Array.from(new Set(applications.map((a) => a.type))), [applications]);
 
-  // Bar chart data
-  const barData = mockApplications.map((app) => ({
-    name: app.name.split("-")[0],
-    Critical: app.totalFindings.critical,
-    High: app.totalFindings.high,
-    Medium: app.totalFindings.medium,
-    Low: app.totalFindings.low,
-  }));
+  const scoped = applications
+    .filter((a) => filters.team === "all" || a.team === filters.team)
+    .filter((a) => filters.type === "all" || a.type === filters.type)
+    .sort((a, b) => b.riskScore - a.riskScore);
 
-  // Pie chart data
-  const pieData = [
-    { name: "Critical", value: totals.critical, color: SEVERITY_COLORS.critical },
-    { name: "High", value: totals.high, color: SEVERITY_COLORS.high },
-    { name: "Medium", value: totals.medium, color: SEVERITY_COLORS.medium },
-    { name: "Low", value: totals.low, color: SEVERITY_COLORS.low },
-    { name: "Info", value: totals.info, color: SEVERITY_COLORS.info },
-  ].filter((d) => d.value > 0);
+  // Metrics derived from the scoped applications' open-severity aggregates.
+  const openBySev = scoped.reduce((acc, a) => {
+    acc.critical += a.totalFindings.critical;
+    acc.high += a.totalFindings.high;
+    acc.medium += a.totalFindings.medium;
+    acc.low += a.totalFindings.low;
+    acc.info += a.totalFindings.info;
+    return acc;
+  }, emptySeverityCount());
+  const openTotal = scoped.reduce((n, a) => n + appOpenTotal(a), 0);
+  const mitigated = scoped.reduce((n, a) => n + appMitigated(a), 0);
+  const totalFindings = openTotal + mitigated;
+  const highestRisk = Math.max(0, ...scoped.map((a) => a.riskScore));
+  const overdueSla = findings.filter((f) => isActive(f) && slaStatus(f) === "Overdue").length;
 
-  // Sort apps by risk
-  const topRiskyApps = [...mockApplications]
-    .sort((a, b) => b.riskScore - a.riskScore)
-    .slice(0, 4);
+  // Donut segments (open / mitigated / other).
+  const other = Math.max(0, totalFindings - openTotal - mitigated);
+  const oPct = pct(openTotal, totalFindings);
+  const mPct = pct(openTotal + mitigated, totalFindings);
+  const donutBg = `conic-gradient(#d83f50 0 ${oPct}%, #20a184 ${oPct}% ${mPct}%, #aab5c6 ${mPct}% 100%)`;
 
-  // Recent scans (flatten all scans)
-  const recentScans = mockApplications
-    .flatMap((app) =>
-      app.imageTags.flatMap((tag) =>
-        tag.scans.map((scan) => ({
-          ...scan,
-          appName: app.name,
-          tagName: tag.tag,
-        }))
-      )
-    )
-    .sort(
-      (a, b) =>
-        new Date(b.scannedAt).getTime() - new Date(a.scannedAt).getTime()
-    )
-    .slice(0, 5);
+  const sevMax = Math.max(1, openBySev.critical, openBySev.high, openBySev.medium, openBySev.low);
 
   return (
     <div>
-      <Header
-        title="Dashboard"
-        subtitle="Security scanning overview"
-      />
+      <Header title="Dashboard" subtitle="Application security posture and remediation performance" />
 
-      <div className="p-6 space-y-6">
-        {/* Summary Cards */}
-        <div className="grid grid-cols-4 gap-4">
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-5">
-              <div className="flex items-start justify-between">
-                <div>
-                  <p className="text-sm text-slate-500 font-medium">
-                    Total Findings
-                  </p>
-                  <p className="text-3xl font-bold text-slate-800 mt-1">
-                    {totalFindings}
-                  </p>
-                  <p className="text-xs text-slate-400 mt-1">
-                    across all apps
-                  </p>
-                </div>
-                <div className="p-2.5 bg-blue-50 rounded-xl">
-                  <ScanLine className="h-5 w-5 text-blue-600" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+      <div className="p-6 space-y-5">
+        <Toolbar
+          filters={[
+            { key: "team", label: "teams", options: teams },
+            { key: "type", label: "types", options: types },
+          ]}
+          values={filters}
+          onChange={(k, v) => setFilters((f) => ({ ...f, [k]: v }))}
+          onReset={() => setFilters({ team: "all", type: "all" })}
+          note="Snapshot · illustrative"
+        />
 
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-5">
-              <div className="flex items-start justify-between">
-                <div>
-                  <p className="text-sm text-slate-500 font-medium">
-                    Critical + High
-                  </p>
-                  <p className="text-3xl font-bold text-red-600 mt-1">
-                    {criticalHighCount}
-                  </p>
-                  <p className="text-xs text-slate-400 mt-1">
-                    need immediate action
-                  </p>
-                </div>
-                <div className="p-2.5 bg-red-50 rounded-xl">
-                  <AlertTriangle className="h-5 w-5 text-red-500" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-5">
-              <div className="flex items-start justify-between">
-                <div>
-                  <p className="text-sm text-slate-500 font-medium">
-                    Applications
-                  </p>
-                  <p className="text-3xl font-bold text-slate-800 mt-1">
-                    {mockApplications.length}
-                  </p>
-                  <p className="text-xs text-red-500 mt-1">
-                    {appsWithCritical} with critical issues
-                  </p>
-                </div>
-                <div className="p-2.5 bg-purple-50 rounded-xl">
-                  <AppWindow className="h-5 w-5 text-purple-600" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-5">
-              <div className="flex items-start justify-between">
-                <div>
-                  <p className="text-sm text-slate-500 font-medium">
-                    Mitigated
-                  </p>
-                  <p className="text-3xl font-bold text-green-600 mt-1">
-                    {mitigatedCount}
-                  </p>
-                  <p className="text-xs text-slate-400 mt-1">
-                    mitigated or accepted
-                  </p>
-                </div>
-                <div className="p-2.5 bg-green-50 rounded-xl">
-                  <ShieldCheck className="h-5 w-5 text-green-600" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+        {/* 6 KPIs */}
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
+          <StatCard label="Applications" value={scoped.length} note="In selected scope" icon={AppWindow} />
+          <StatCard label="Total findings" value={totalFindings} note="All statuses" icon={ScanLine} />
+          <StatCard label="Open findings" value={openTotal} note={`${openBySev.critical} critical active`} accent="red" icon={AlertTriangle} />
+          <StatCard label="Mitigated" value={mitigated} note={`${pct(mitigated, totalFindings)}% resolved`} accent="green" icon={ShieldCheck} />
+          <StatCard label="Overdue SLA" value={overdueSla} note="Requires attention" accent="orange" icon={Clock} />
+          <StatCard label="Highest risk" value={highestRisk} note="Snapshot score" accent="blue" icon={TrendingUp} />
         </div>
 
-        {/* Charts Row */}
-        <div className="grid grid-cols-3 gap-4">
-          {/* Bar chart */}
-          <Card className="col-span-2 border-0 shadow-sm">
-            <CardHeader className="pb-2 px-5 pt-5">
-              <CardTitle className="text-sm font-semibold text-slate-700">
-                Findings by Application
-              </CardTitle>
+        {/* Donut + severity distribution */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <Card className="border-0 shadow-sm">
+            <CardHeader className="px-5 pt-5 pb-2">
+              <CardTitle className="text-sm font-semibold text-slate-700">Findings status</CardTitle>
+              <p className="text-xs text-slate-400">All detected findings</p>
             </CardHeader>
             <CardContent className="px-5 pb-5">
-              <ResponsiveContainer width="100%" height={220}>
-                <BarChart data={barData} barSize={14} barGap={2}>
-                  <CartesianGrid
-                    strokeDasharray="3 3"
-                    stroke="#f1f5f9"
-                    vertical={false}
-                  />
-                  <XAxis
-                    dataKey="name"
-                    tick={{ fontSize: 12, fill: "#94a3b8" }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tick={{ fontSize: 12, fill: "#94a3b8" }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      fontSize: 12,
-                      borderRadius: 8,
-                      border: "none",
-                      boxShadow: "0 4px 20px rgba(0,0,0,0.08)",
-                    }}
-                  />
-                  <Legend
-                    iconType="circle"
-                    iconSize={8}
-                    wrapperStyle={{ fontSize: 12 }}
-                  />
-                  <Bar dataKey="Critical" fill={SEVERITY_COLORS.critical} radius={[3, 3, 0, 0]} />
-                  <Bar dataKey="High" fill={SEVERITY_COLORS.high} radius={[3, 3, 0, 0]} />
-                  <Bar dataKey="Medium" fill={SEVERITY_COLORS.medium} radius={[3, 3, 0, 0]} />
-                  <Bar dataKey="Low" fill={SEVERITY_COLORS.low} radius={[3, 3, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </CardContent>
-          </Card>
-
-          {/* Pie chart */}
-          <Card className="border-0 shadow-sm">
-            <CardHeader className="pb-2 px-5 pt-5">
-              <CardTitle className="text-sm font-semibold text-slate-700">
-                Severity Distribution
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="px-5 pb-5">
-              <ResponsiveContainer width="100%" height={220}>
-                <PieChart>
-                  <Pie
-                    data={pieData}
-                    cx="50%"
-                    cy="45%"
-                    innerRadius={55}
-                    outerRadius={80}
-                    paddingAngle={3}
-                    dataKey="value"
-                  >
-                    {pieData.map((entry, index) => (
-                      <Cell key={index} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    contentStyle={{
-                      fontSize: 12,
-                      borderRadius: 8,
-                      border: "none",
-                      boxShadow: "0 4px 20px rgba(0,0,0,0.08)",
-                    }}
-                  />
-                  <Legend
-                    iconType="circle"
-                    iconSize={8}
-                    wrapperStyle={{ fontSize: 11 }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Bottom Row */}
-        <div className="grid grid-cols-2 gap-4">
-          {/* Top risky apps */}
-          <Card className="border-0 shadow-sm">
-            <CardHeader className="pb-3 px-5 pt-5 flex-row items-center justify-between space-y-0">
-              <CardTitle className="text-sm font-semibold text-slate-700">
-                Highest Risk Applications
-              </CardTitle>
-              <Link
-                href="/dashboard/applications"
-                className="text-xs text-blue-600 hover:underline flex items-center gap-0.5"
-              >
-                View all <ChevronRight className="h-3 w-3" />
-              </Link>
-            </CardHeader>
-            <CardContent className="px-5 pb-5 space-y-4">
-              {topRiskyApps.map((app) => (
-                <div key={app.id}>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <Link
-                      href={`/dashboard/applications/${app.id}`}
-                      className="text-sm font-medium text-slate-700 hover:text-blue-600 transition-colors"
-                    >
-                      {app.name}
-                    </Link>
-                    <div className="flex items-center gap-2">
-                      <SeverityCounts
-                        critical={app.totalFindings.critical}
-                        high={app.totalFindings.high}
-                        medium={app.totalFindings.medium}
-                        low={app.totalFindings.low}
-                        compact
-                      />
-                      <span
-                        className={`text-xs font-semibold px-1.5 py-0.5 rounded ${
-                          app.riskScore >= 75
-                            ? "bg-red-100 text-red-700"
-                            : app.riskScore >= 50
-                            ? "bg-orange-100 text-orange-700"
-                            : "bg-yellow-100 text-yellow-700"
-                        }`}
-                      >
-                        {app.riskScore}
-                      </span>
-                    </div>
-                  </div>
-                  <Progress
-                    value={app.riskScore}
-                    className="h-1.5 bg-slate-100"
-                  />
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-
-          {/* Recent scans */}
-          <Card className="border-0 shadow-sm">
-            <CardHeader className="pb-3 px-5 pt-5 flex-row items-center justify-between space-y-0">
-              <CardTitle className="text-sm font-semibold text-slate-700">
-                Recent Scans
-              </CardTitle>
-              <Clock className="h-4 w-4 text-slate-400" />
-            </CardHeader>
-            <CardContent className="px-5 pb-5 space-y-3">
-              {recentScans.map((scan) => (
+              <div className="flex items-center justify-around gap-4 flex-wrap min-h-[170px]">
                 <div
-                  key={scan.id}
-                  className="flex items-center gap-3 py-2 border-b border-slate-50 last:border-0"
+                  className="h-[150px] w-[150px] rounded-full grid place-items-center flex-none"
+                  style={{ background: donutBg }}
                 >
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-slate-700 truncate">
-                      {scan.appName}
-                    </p>
-                    <p className="text-xs text-slate-400">
-                      {scan.scanner} · {scan.tagName}
-                    </p>
+                  <div className="h-[112px] w-[112px] rounded-full bg-white grid place-content-center text-center">
+                    <b className="text-3xl leading-none text-slate-800">{totalFindings}</b>
+                    <span className="text-[11px] text-slate-400 mt-1">Total findings</span>
                   </div>
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <Badge
-                      variant="outline"
-                      className="text-[10px] px-1.5 py-0 border-slate-200"
-                    >
-                      {scan.scanType}
-                    </Badge>
-                    <span
-                      className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full ${
-                        scan.status === "completed"
-                          ? "bg-green-100 text-green-700"
-                          : scan.status === "running"
-                          ? "bg-blue-100 text-blue-700"
-                          : "bg-red-100 text-red-700"
-                      }`}
-                    >
-                      {scan.status}
-                    </span>
+                </div>
+                <div className="grid gap-2.5 text-xs min-w-[120px]">
+                  <LegendRow color="#d83f50" label="Open" value={openTotal} />
+                  <LegendRow color="#20a184" label="Mitigated" value={mitigated} />
+                  <LegendRow color="#aab5c6" label="Other" value={other} />
+                  <span className="text-[11px] text-slate-400">{pct(mitigated, totalFindings)}% resolved</span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="border-0 shadow-sm">
+            <CardHeader className="px-5 pt-5 pb-2">
+              <CardTitle className="text-sm font-semibold text-slate-700">Active severity distribution</CardTitle>
+              <p className="text-xs text-slate-400">Excludes resolved and accepted findings</p>
+            </CardHeader>
+            <CardContent className="px-5 pb-5 space-y-3 pt-2">
+              {(["critical", "high", "medium", "low"] as const).map((sev) => (
+                <div key={sev} className="flex items-center gap-3 text-xs">
+                  <span className="w-16 text-slate-600">{SEV_LABEL[sev]}</span>
+                  <div className="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
+                    <div
+                      className="h-full rounded-full"
+                      style={{ width: `${(openBySev[sev] / sevMax) * 100}%`, background: SEV_COLOR[sev] }}
+                    />
                   </div>
+                  <span className="w-6 text-right font-semibold text-slate-700 tabular-nums">{openBySev[sev]}</span>
                 </div>
               ))}
             </CardContent>
           </Card>
         </div>
 
-        {/* Severity summary bar */}
+        {/* Application risk overview */}
         <Card className="border-0 shadow-sm">
-          <CardContent className="p-5">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-sm font-semibold text-slate-700">
-                Overall Severity Breakdown
-              </p>
-              <div className="flex items-center gap-1">
-                <TrendingDown className="h-4 w-4 text-green-500" />
-                <span className="text-xs text-green-600">
-                  {openCount} open · {mitigatedCount} resolved
-                </span>
-              </div>
-            </div>
-            <div className="flex h-3 rounded-full overflow-hidden gap-0.5">
-              {pieData.map((item) => (
-                <div
-                  key={item.name}
-                  style={{
-                    width: `${(item.value / totalFindings) * 100}%`,
-                    backgroundColor: item.color,
-                  }}
-                  title={`${item.name}: ${item.value}`}
-                  className="transition-all"
-                />
-              ))}
-            </div>
-            <div className="flex items-center gap-4 mt-3">
-              {pieData.map((item) => (
-                <div key={item.name} className="flex items-center gap-1.5">
-                  <div
-                    className="w-2.5 h-2.5 rounded-full"
-                    style={{ backgroundColor: item.color }}
-                  />
-                  <span className="text-xs text-slate-600">
-                    {item.name}:{" "}
-                    <span className="font-semibold">{item.value}</span>
-                  </span>
-                </div>
-              ))}
-            </div>
+          <CardHeader className="px-5 pt-5 pb-3">
+            <CardTitle className="text-sm font-semibold text-slate-700">
+              Application risk overview
+              <span className="ml-2 text-xs font-normal text-slate-400">
+                Risk scores and gate status from latest snapshot
+              </span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-0">
+            <AppInventoryTable apps={scoped} />
           </CardContent>
         </Card>
       </div>
+    </div>
+  );
+}
+
+function LegendRow({ color, label, value }: { color: string; label: string; value: number }) {
+  return (
+    <div className="flex items-center gap-2">
+      <i className="h-2 w-2 rounded-full inline-block flex-none" style={{ background: color }} />
+      <span className="text-slate-600">{label}</span>
+      <b className="ml-auto text-slate-800 tabular-nums">{value}</b>
     </div>
   );
 }
