@@ -9,45 +9,73 @@ import {
   AppWindow,
   Bug,
   LineChart,
+  Wrench,
+  ShieldCheck,
+  FileWarning,
+  History,
+  Timer,
+  FileText,
+  ScrollText,
+  Users,
+  Blocks,
   Settings,
   LogOut,
   ChevronRight,
+  type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Separator } from "@/components/ui/separator";
 import { MaybankLogo } from "@/components/ui/maybank-logo";
 
-const navItems = [
-  {
-    title: "Dashboard",
-    href: "/dashboard",
-    icon: LayoutDashboard,
-  },
-  {
-    title: "Applications",
-    href: "/dashboard/applications",
-    icon: AppWindow,
-  },
-  {
-    title: "Findings",
-    href: "/dashboard/findings",
-    icon: Bug,
-  },
-  {
-    title: "Analytics",
-    href: "/dashboard/analytics",
-    icon: LineChart,
-  },
-];
+interface NavItem {
+  title: string;
+  href: string;
+  icon: LucideIcon;
+}
 
-// Administration menu — only visible to users who can manage settings
-// (Roles & Users now live inside Settings as tabs).
-const adminItems = [
+interface NavGroup {
+  label: string;
+  items: NavItem[];
+  adminOnly?: boolean;
+}
+
+// Menu structure mirrors the Vulnera v3 workspace layout.
+const navGroups: NavGroup[] = [
   {
-    title: "Settings",
-    href: "/dashboard/settings",
-    icon: Settings,
+    label: "Workspace",
+    items: [
+      { title: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+      { title: "Applications", href: "/dashboard/applications", icon: AppWindow },
+      { title: "Findings", href: "/dashboard/findings", icon: Bug },
+      { title: "Analytics", href: "/dashboard/analytics", icon: LineChart },
+    ],
+  },
+  {
+    label: "Vulnerability Management",
+    items: [
+      { title: "Remediation", href: "/dashboard/remediation", icon: Wrench },
+      { title: "Security Gates", href: "/dashboard/gates", icon: ShieldCheck },
+      { title: "Risk Acceptance", href: "/dashboard/risk-acceptance", icon: FileWarning },
+      { title: "Scan History", href: "/dashboard/scans", icon: History },
+    ],
+  },
+  {
+    label: "Reporting & Governance",
+    items: [
+      { title: "SLA Compliance", href: "/dashboard/sla", icon: Timer },
+      { title: "Reports", href: "/dashboard/reports", icon: FileText },
+      { title: "Audit Trail", href: "/dashboard/audit", icon: ScrollText },
+    ],
+  },
+  {
+    label: "Administration",
+    adminOnly: true,
+    items: [
+      { title: "Users & Teams", href: "/dashboard/users", icon: Users },
+      { title: "Integrations", href: "/dashboard/integrations", icon: Blocks },
+      { title: "Settings", href: "/dashboard/settings", icon: Settings },
+    ],
   },
 ];
 
@@ -74,7 +102,7 @@ export function Sidebar() {
       .catch(() => {});
   }, []);
 
-  // Administration (Settings) is only for users who can manage settings.
+  // Administration group is only for users who can manage settings.
   const canAdminister = !!user?.permissions?.includes("manage_settings");
 
   const displayName = user?.display_name || user?.username || "";
@@ -96,9 +124,9 @@ export function Sidebar() {
       : pathname.startsWith(href);
 
   return (
-    <div className="flex flex-col w-64 bg-slate-900 text-slate-100 h-screen fixed left-0 top-0 z-30">
-      {/* Logo */}
-      <div className="flex flex-col gap-2 px-5 py-4 border-b border-slate-700/50">
+    <div className="flex flex-col w-64 bg-[#111c2e] text-slate-100 h-screen fixed left-0 top-0 z-30">
+      {/* Logo — brand unchanged */}
+      <div className="flex flex-col gap-2 px-5 py-4 border-b border-white/10">
         <MaybankLogo width={150} height={41} color="#ffffff" />
         <div>
           <p className="font-semibold text-white text-sm leading-tight">
@@ -109,73 +137,53 @@ export function Sidebar() {
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
-        <p className="px-3 pb-1.5 pt-1 text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
-          Overview
-        </p>
-        {navItems.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            className={cn(
-              "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150",
-              isActive(item.href)
-                ? "bg-blue-600 text-white shadow-sm"
-                : "text-slate-400 hover:text-white hover:bg-slate-800"
-            )}
-          >
-            <item.icon className="h-4 w-4 flex-shrink-0" />
-            <span className="flex-1">{item.title}</span>
-            {isActive(item.href) && (
-              <ChevronRight className="h-3.5 w-3.5 opacity-70" />
-            )}
-          </Link>
-        ))}
-
-        {canAdminister && (
-        <div className="pt-3">
-          <p className="px-3 pb-1.5 pt-1 text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
-            Administration
-          </p>
-          {adminItems.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={cn(
-                "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150",
-                isActive(item.href)
-                  ? "bg-blue-600 text-white shadow-sm"
-                  : "text-slate-400 hover:text-white hover:bg-slate-800"
-              )}
-            >
-              <item.icon className="h-4 w-4 flex-shrink-0" />
-              <span className="flex-1">{item.title}</span>
-              {isActive(item.href) && (
-                <ChevronRight className="h-3.5 w-3.5 opacity-70" />
-              )}
-            </Link>
+      <nav className="flex-1 px-3 py-4 overflow-y-auto">
+        {navGroups
+          .filter((g) => !g.adminOnly || canAdminister)
+          .map((group) => (
+            <div key={group.label} className="pb-1">
+              <p className="px-3 pb-1.5 pt-3 text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+                {group.label}
+              </p>
+              {group.items.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={cn(
+                    "flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium transition-all duration-150 my-0.5",
+                    isActive(item.href)
+                      ? "bg-[#294fc4] text-white shadow-sm"
+                      : "text-slate-400 hover:text-white hover:bg-[#20314b]"
+                  )}
+                >
+                  <item.icon className="h-4 w-4 flex-shrink-0" />
+                  <span className="flex-1">{item.title}</span>
+                  {isActive(item.href) && (
+                    <ChevronRight className="h-3.5 w-3.5 opacity-70" />
+                  )}
+                </Link>
+              ))}
+            </div>
           ))}
-        </div>
-        )}
       </nav>
 
-      <Separator className="bg-slate-700/50" />
+      <Separator className="bg-white/10" />
 
       {/* User */}
       <div className="px-3 py-4">
         <button
           onClick={() => logout()}
-          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer group text-left"
+          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-[#20314b] transition-colors cursor-pointer group text-left"
           title="Sign out"
         >
           <Avatar className="h-8 w-8">
-            <AvatarFallback className="bg-blue-600 text-white text-xs font-semibold">
+            <AvatarFallback className="bg-[#294fc4] text-white text-xs font-semibold">
               {initials}
             </AvatarFallback>
           </Avatar>
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium text-white truncate">
-              {displayName || " "}
+              {displayName || " "}
             </p>
             <p className="text-xs text-slate-400 truncate">{roleLabel}</p>
           </div>

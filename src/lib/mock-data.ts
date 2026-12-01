@@ -90,21 +90,21 @@ export function getTotalFindings(apps: Application[]): SeverityCount {
 
 export function getSeverityColor(severity: Severity): string {
   switch (severity) {
-    case "critical": return "bg-red-500";
-    case "high": return "bg-orange-500";
-    case "medium": return "bg-yellow-500";
-    case "low": return "bg-blue-500";
-    case "info": return "bg-gray-400";
+    case "critical": return "bg-[#d83f50]";
+    case "high": return "bg-[#ed8b40]";
+    case "medium": return "bg-[#e6b33d]";
+    case "low": return "bg-[#4b78dc]";
+    case "info": return "bg-[#94a3b8]";
   }
 }
 
 export function getSeverityBadgeClass(severity: Severity): string {
   switch (severity) {
-    case "critical": return "bg-red-100 text-red-700 border-red-200";
-    case "high": return "bg-orange-100 text-orange-700 border-orange-200";
-    case "medium": return "bg-yellow-100 text-yellow-700 border-yellow-200";
-    case "low": return "bg-blue-100 text-blue-700 border-blue-200";
-    case "info": return "bg-gray-100 text-gray-600 border-gray-200";
+    case "critical": return "bg-[#fce9ed] text-[#b92f43] border-[#f6d4dc]";
+    case "high": return "bg-[#fff0e3] text-[#ba5b16] border-[#f8ddc4]";
+    case "medium": return "bg-[#fff6db] text-[#99700d] border-[#f3e4ad]";
+    case "low": return "bg-[#e9efff] text-[#3559bf] border-[#cfdcfb]";
+    case "info": return "bg-[#edf0f5] text-[#65748a] border-[#dde3ec]";
   }
 }
 

@@ -38,12 +38,12 @@ export function SeverityCounts({
   compact = false,
 }: SeverityCountsProps) {
   const items = [
-    { label: "C", value: critical, color: "bg-red-500 text-white", title: "Critical" },
-    { label: "H", value: high, color: "bg-orange-500 text-white", title: "High" },
-    { label: "M", value: medium, color: "bg-yellow-500 text-white", title: "Medium" },
-    { label: "L", value: low, color: "bg-blue-500 text-white", title: "Low" },
+    { label: "C", value: critical, color: "bg-[#d83f50] text-white", title: "Critical" },
+    { label: "H", value: high, color: "bg-[#ed8b40] text-white", title: "High" },
+    { label: "M", value: medium, color: "bg-[#e6b33d] text-white", title: "Medium" },
+    { label: "L", value: low, color: "bg-[#4b78dc] text-white", title: "Low" },
     ...(info !== undefined
-      ? [{ label: "I", value: info, color: "bg-gray-400 text-white", title: "Info" }]
+      ? [{ label: "I", value: info, color: "bg-[#94a3b8] text-white", title: "Info" }]
       : []),
   ];
 

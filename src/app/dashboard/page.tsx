@@ -32,10 +32,10 @@ import {
 } from "recharts";
 
 const SEVERITY_COLORS = {
-  critical: "#ef4444",
-  high: "#f97316",
-  medium: "#eab308",
-  low: "#3b82f6",
+  critical: "#d83f50",
+  high: "#ed8b40",
+  medium: "#e6b33d",
+  low: "#4b78dc",
   info: "#94a3b8",
 };
 
