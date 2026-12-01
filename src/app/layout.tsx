@@ -8,7 +8,8 @@ import "./globals.css";
 const interStyle = { "--font-inter": "'Inter Variable'" } as React.CSSProperties;
 
 export const metadata: Metadata = {
-  title: "Vulnera Dashboard",
+  title: "Vulnera | Security Workspace",
+  icons: { icon: "/vulnera-mark.svg" },
   description: "Security scanning dashboard — SAST, DAST, Image Scanning",
 };
 

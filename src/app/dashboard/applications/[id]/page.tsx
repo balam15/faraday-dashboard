@@ -7,7 +7,7 @@ import {
   getRiskBadgeClass,
   type ScanResult,
 } from "@/lib/mock-data";
-import { useApplication, useMe, deleteApp, deleteTag, setTagGate, clearTagGate } from "@/lib/api";
+import { useApplication, useFindings, useMe, deleteApp, deleteTag, setTagGate, clearTagGate } from "@/lib/api";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Header } from "@/components/layout/header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,7 +16,7 @@ import { SeverityCounts } from "@/components/ui/severity-badge";
 import { StatCard } from "@/components/ui/stat-card";
 import { FindingsDonut } from "@/components/ui/donut";
 import { SeverityBars } from "@/components/ui/severity-bars";
-import { appOpenTotal, appMitigated, appGate } from "@/lib/app-metrics";
+import { appOpenTotal, appMitigated, appOther, appGate } from "@/lib/app-metrics";
 import {
   ChevronRight,
   Tag,
@@ -36,6 +36,8 @@ import {
   Layers,
   Boxes,
 } from "lucide-react";
+import { findingsHref } from "@/lib/finding-navigation";
+import { FindingsRegister } from "@/components/findings-register";
 import type { ImageTag } from "@/lib/mock-data";
 
 function formatDate(dateString: string) {
@@ -358,7 +360,7 @@ function ImageTagCard({
   );
 }
 
-const TABS = ["Overview", "Image Tags", "Scan Results"] as const;
+const TABS = ["Overview", "Findings", "Image Tags", "Scan Results", "Remediation"] as const;
 type TabName = (typeof TABS)[number];
 
 export default function ApplicationDetailPage() {
@@ -370,6 +372,8 @@ export default function ApplicationDetailPage() {
   const canGate = !!me?.permissions.includes("manage_findings");
   const { confirm, ConfirmModal } = useConfirm();
   const [tab, setTab] = useState<TabName>("Overview");
+  const findingData = useFindings();
+  const [findingFilters, setFindingFilters] = useState<Record<string,string>>({});
 
   async function handleDeleteApp() {
     if (!app) return;
@@ -413,7 +417,10 @@ export default function ApplicationDetailPage() {
 
   const open = appOpenTotal(app);
   const mitigated = appMitigated(app);
-  const criticalHigh = app.totalFindings.critical + app.totalFindings.high;
+  const openCounts = app.openFindings ?? app.totalFindings;
+  const criticalHigh = openCounts.critical + openCounts.high;
+  const href = (extra:Record<string,string> = {}) => findingsHref({appId:app.id,...extra});
+  const appFindings = findingData.findings.filter(f=>f.applicationId===app.id);
   const gate = appGate(app);
   const allScans = app.imageTags.flatMap((t) => t.scans.map((s) => ({ ...s, tagName: t.tag, tagId: t.id })));
 
@@ -443,15 +450,16 @@ export default function ApplicationDetailPage() {
 
         {/* 6 KPIs */}
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
-          <StatCard label="Risk score" value={app.riskScore} note="Snapshot" accent="blue" />
-          <StatCard label="Open findings" value={open} note="Active" accent="red" icon={AlertTriangle} />
-          <StatCard label="Mitigated" value={mitigated} note="Resolved" accent="green" icon={ShieldCheck} />
-          <StatCard label="Critical + High" value={criticalHigh} note="Active only" accent="orange" />
-          <StatCard label="Image tags" value={app.imageTags.length} note="Scanned" icon={Layers} />
+          <StatCard label="Risk score" value={app.riskScore} note="Maximum tag risk" accent="blue" onClick={()=>setTab("Image Tags")} />
+          <StatCard label="Open findings" value={open} note="Active" accent="red" icon={AlertTriangle} href={href({status:"open"})} />
+          <StatCard label="Mitigated" value={mitigated} note="Mitigated only" accent="green" icon={ShieldCheck} href={href({status:"mitigated"})} />
+          <StatCard label="Critical + High" value={criticalHigh} note="Active only" accent="orange" href={href({status:"open",severity:"critical-high"})} />
+          <StatCard label="Image tags" value={app.imageTags.length} note="Scanned" icon={Layers} onClick={()=>setTab("Image Tags")} />
           <StatCard
             label="Gate"
             value={<span className="text-base">{gate === "pass" ? "PASS" : gate === "fail" ? "FAIL" : "—"}</span>}
             note="Aggregate"
+            onClick={()=>setTab("Image Tags")}
             accent={gate === "pass" ? "green" : gate === "fail" ? "red" : "slate"}
           />
         </div>
@@ -461,7 +469,7 @@ export default function ApplicationDetailPage() {
           {TABS.map((t) => (
             <button
               key={t}
-              onClick={() => setTab(t)}
+              onClick={() => {setTab(t);setFindingFilters({});}}
               className={`py-3 text-[13px] font-semibold whitespace-nowrap border-b-2 -mb-px transition-colors ${
                 tab === t
                   ? "text-blue-600 border-blue-600"
@@ -482,7 +490,7 @@ export default function ApplicationDetailPage() {
                   <p className="text-xs text-slate-400">Finding status</p>
                 </CardHeader>
                 <CardContent className="px-5 pb-5">
-                  <FindingsDonut open={open} mitigated={mitigated} />
+                  <FindingsDonut open={open} mitigated={mitigated} other={appOther(app)} links={{all:href(),open:href({status:"open"}),mitigated:href({status:"mitigated"}),other:href({status:"other"})}} />
                 </CardContent>
               </Card>
               <Card className="border-0 shadow-sm">
@@ -491,7 +499,7 @@ export default function ApplicationDetailPage() {
                   <p className="text-xs text-slate-400">Open findings</p>
                 </CardHeader>
                 <CardContent className="px-5 pb-5">
-                  <SeverityBars counts={app.totalFindings} />
+                  <SeverityBars counts={openCounts} href={severity=>href({status:"open",severity})} />
                 </CardContent>
               </Card>
             </div>
@@ -506,7 +514,7 @@ export default function ApplicationDetailPage() {
                     ["Team", app.team || "—"],
                     ["Type", app.type],
                     ["Image tags", String(app.imageTags.length)],
-                    ["Latest tag", app.imageTags[0]?.tag || "—"],
+                    ["Latest tag", [...app.imageTags].sort((a,b)=>new Date(b.createdAt).getTime()-new Date(a.createdAt).getTime())[0]?.tag || "—"],
                     ["Gate", gate === "pass" ? "PASS" : gate === "fail" ? "FAIL" : "Not reviewed"],
                     ["Last scanned", new Date(app.lastScanned).toLocaleDateString()],
                   ].map(([k, v]) => (
@@ -520,6 +528,8 @@ export default function ApplicationDetailPage() {
             </Card>
           </div>
         )}
+
+        {(tab === "Findings" || tab === "Remediation") && <FindingsRegister key={tab} findings={tab === "Remediation" ? appFindings.filter(f=>f.status==="open") : appFindings} filters={findingFilters} onFilters={setFindingFilters} showScope={false} loading={findingData.loading} error={findingData.error} />}
 
         {tab === "Image Tags" && (
           <div className="space-y-4">

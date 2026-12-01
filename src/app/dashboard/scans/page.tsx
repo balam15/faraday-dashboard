@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useApplications } from "@/lib/api";
 import { Header } from "@/components/layout/header";
@@ -25,6 +26,8 @@ export default function ScanHistoryPage() {
             tag.scans.map((scan) => ({
               ...scan,
               appName: app.name,
+              appId: app.id,
+              tagId: tag.id,
               tagName: tag.tag,
             })),
           ),
@@ -92,14 +95,14 @@ export default function ScanHistoryPage() {
                       <tr key={s.id} className="border-t border-slate-100 hover:bg-slate-50/70">
                         <td className="px-4 py-3 text-[13px] font-medium text-slate-700">{s.appName}</td>
                         <td className="px-4 py-3 text-xs font-mono text-slate-600">{s.tagName}</td>
-                        <td className="px-4 py-3 text-xs text-slate-700">{s.scanner}</td>
+                        <td className="px-4 py-3 text-xs text-slate-700"><Link className="v3-link" href={`/dashboard/applications/${s.appId}/tags/${s.tagId}/scans/${s.id}`}>{s.scanner} →</Link></td>
                         <td className="px-4 py-3">
                           <Badge variant="outline" className="text-[10px] border-slate-200">
                             {s.scanType}
                           </Badge>
                         </td>
                         <td className="px-4 py-3 text-xs tabular-nums text-slate-600">
-                          {s.total ?? "—"}
+                          <Link className="v3-link" href={`/dashboard/applications/${s.appId}/tags/${s.tagId}/scans/${s.id}`}>{s.total ?? "—"}</Link>
                         </td>
                         <td className="px-4 py-3 text-xs text-slate-500">
                           {new Date(s.scannedAt).toLocaleString()}

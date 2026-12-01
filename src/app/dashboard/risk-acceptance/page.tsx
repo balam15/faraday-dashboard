@@ -21,8 +21,8 @@ export default function RiskAcceptancePage() {
       />
       <div className="p-6 space-y-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <StatCard label="Accepted risks" value={accepted.length} note="Formally accepted" accent="blue" icon={FileWarning} />
-          <StatCard label="False positives" value={falsePositive.length} note="Dismissed as not applicable" accent="slate" icon={ShieldOff} />
+          <StatCard label="Accepted risks" value={accepted.length} note="Recorded acceptance" href="/dashboard/findings?status=accepted" accent="blue" icon={FileWarning} />
+          <StatCard label="False positives" value={falsePositive.length} note="Recorded false positive" href="/dashboard/findings?status=false_positive" accent="slate" icon={ShieldOff} />
         </div>
 
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">

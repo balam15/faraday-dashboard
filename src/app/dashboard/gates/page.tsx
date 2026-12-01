@@ -153,7 +153,7 @@ export default function GatesPage() {
                       <th className="px-4 py-2.5 font-semibold">Application</th>
                       <th className="px-4 py-2.5 font-semibold">Tag</th>
                       <th className="px-4 py-2.5 font-semibold">Risk</th>
-                      <th className="px-4 py-2.5 font-semibold">Critical / High</th>
+                      <th className="px-4 py-2.5 font-semibold">Open Critical / High</th>
                       <th className="px-4 py-2.5 font-semibold">Gate</th>
                       <th className="px-4 py-2.5 font-semibold">Reviewer</th>
                       {canGate && <th className="px-4 py-2.5 font-semibold">Set</th>}
@@ -166,9 +166,9 @@ export default function GatesPage() {
                         <td className="px-4 py-3 text-xs font-mono text-slate-600">{tag.tag}</td>
                         <td className="px-4 py-3 text-xs font-semibold tabular-nums text-slate-700">{tag.riskScore}</td>
                         <td className="px-4 py-3 text-xs tabular-nums">
-                          <span className="text-red-600 font-semibold">{tag.totalFindings.critical}</span>
+                          <span className="text-red-600 font-semibold">{(tag.openFindings ?? tag.totalFindings).critical}</span>
                           <span className="text-slate-300"> / </span>
-                          <span className="text-orange-600 font-semibold">{tag.totalFindings.high}</span>
+                          <span className="text-orange-600 font-semibold">{(tag.openFindings ?? tag.totalFindings).high}</span>
                         </td>
                         <td className="px-4 py-3"><GateBadge status={tag.gateStatus} /></td>
                         <td className="px-4 py-3 text-xs text-slate-500">

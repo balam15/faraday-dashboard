@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import type { Application } from "@/lib/mock-data";
 import { useApplications, useMe } from "@/lib/api";
 import { Header } from "@/components/layout/header";
@@ -11,13 +12,14 @@ import { AppInventoryTable } from "@/components/app-inventory-table";
 import { UploadCloud, Search } from "lucide-react";
 import { ImportScanDialog } from "@/components/import-scan-dialog";
 
-export default function ApplicationsPage() {
-  const { applications, reload } = useApplications();
+function ApplicationsContent() {
+  const params = useSearchParams();
+  const { applications, reload, loading, error } = useApplications();
   const { me } = useMe();
   const canImport = !!me?.permissions.includes("import_scans");
   const [importOpen, setImportOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [filters, setFilters] = useState<Record<string, string>>({ team: "all", type: "all" });
+  const [filters, setFilters] = useState<Record<string, string>>({ team: params.get("team") || "all", type: params.get("type") || "all", app: params.get("app") || "all" });
 
   const teams = useMemo(
     () => Array.from(new Set(applications.map((a) => a.team).filter(Boolean))) as string[],
@@ -32,6 +34,7 @@ export default function ApplicationsPage() {
   const shown: Application[] = applications
     .filter((a) => filters.team === "all" || a.team === filters.team)
     .filter((a) => filters.type === "all" || a.type === filters.type)
+    .filter((a) => filters.app === "all" || a.name === filters.app)
     .filter((a) => !q || a.name.toLowerCase().includes(q))
     .sort((a, b) => b.riskScore - a.riskScore);
 
@@ -69,11 +72,12 @@ export default function ApplicationsPage() {
           filters={[
             { key: "team", label: "teams", options: teams },
             { key: "type", label: "types", options: types },
+            { key: "app", label: "applications", options: applications.map(a => a.name) },
           ]}
           values={filters}
-          onChange={(k, v) => setFilters((f) => ({ ...f, [k]: v }))}
-          onReset={() => { setFilters({ team: "all", type: "all" }); setQuery(""); }}
-          note="Risk score & gate from latest snapshot"
+          onChange={(k, v) => setFilters((f) => ({ ...f, [k]: v, ...(k === "team" || k === "type" ? {app:"all"} : {}) }))}
+          onReset={() => { setFilters({ team: "all", type: "all", app:"all" }); setQuery(""); }}
+          note="Current records · all image tags"
         />
 
         <Card className="border-0 shadow-sm">
@@ -86,10 +90,12 @@ export default function ApplicationsPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="p-0">
-            <AppInventoryTable apps={shown} />
+            {error ? <p className="v3-error m-4" role="alert">{error}</p> : loading ? <div className="v3-empty">Loading applications…</div> : <AppInventoryTable apps={shown} />}
           </CardContent>
         </Card>
       </div>
     </div>
   );
 }
+
+export default function ApplicationsPage(){ return <Suspense fallback={<div className="v3-empty">Loading applications…</div>}><ApplicationsContent/></Suspense>; }

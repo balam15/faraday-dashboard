@@ -1,5 +1,7 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+import { findingsHref } from "@/lib/finding-navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
@@ -45,6 +47,8 @@ function timeAgo(iso: string): string {
 
 export function Header({ title, subtitle }: HeaderProps) {
   const { activity } = useActivity();
+  const router = useRouter();
+  const [search,setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const [lastSeen, setLastSeen] = useState<number>(0);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -92,20 +96,22 @@ export function Header({ title, subtitle }: HeaderProps) {
   }
 
   return (
-    <header className="h-16 border-b border-slate-200 bg-white flex items-center px-6 gap-4 sticky top-0 z-20">
-      <div className="flex-1">
-        <h1 className="text-lg font-semibold text-slate-800">{title}</h1>
+    <header className="min-h-16 border-b border-border bg-white flex items-center px-4 sm:px-6 py-2 gap-3 sticky top-0 z-20">
+      <div className="flex-1 min-w-0">
+        <h1 className="text-lg font-semibold text-slate-800 break-words">{title}</h1>
         {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
       </div>
 
       <div className="flex items-center gap-3">
-        <div className="relative">
+        <form className="relative hidden sm:block" onSubmit={e=>{e.preventDefault(); if(search.trim()) router.push(findingsHref({q:search.trim()}));}}>
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
           <Input
-            placeholder="Search..."
+            aria-label="Search findings"
+            value={search} onChange={e=>setSearch(e.target.value)}
+            placeholder="Search findings…"
             className="pl-9 w-56 h-9 text-sm bg-slate-50 border-slate-200 focus:bg-white"
           />
-        </div>
+        </form>
 
         <div className="relative" ref={panelRef}>
           <button
@@ -122,7 +128,7 @@ export function Header({ title, subtitle }: HeaderProps) {
           </button>
 
           {open && (
-            <div className="absolute right-0 mt-2 w-96 max-h-[70vh] overflow-y-auto bg-white rounded-xl shadow-2xl border border-slate-100 z-30">
+            <div className="absolute right-0 mt-2 w-[min(24rem,85vw)] max-h-[70vh] overflow-y-auto bg-white rounded-xl shadow-2xl border border-slate-100 z-30">
               <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
                 <p className="text-sm font-semibold text-slate-800">Activity</p>
                 <span className="text-xs text-slate-400">{activity.length} recent</span>

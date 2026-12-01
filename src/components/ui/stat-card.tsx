@@ -1,50 +1,12 @@
-import { Card, CardContent } from "./card";
-import { cn } from "@/lib/utils";
-import type { LucideIcon } from "lucide-react";
+import Link from 'next/link';
+import { cn } from '@/lib/utils';
+import { ArrowUpRight, type LucideIcon } from 'lucide-react';
 
-type Accent = "slate" | "red" | "orange" | "green" | "blue" | "yellow";
-
-const ACCENT: Record<Accent, { num: string; chip: string }> = {
-  slate: { num: "text-slate-800", chip: "bg-slate-100 text-slate-600" },
-  red: { num: "text-red-600", chip: "bg-red-50 text-red-600" },
-  orange: { num: "text-orange-600", chip: "bg-orange-50 text-orange-600" },
-  green: { num: "text-green-600", chip: "bg-green-50 text-green-600" },
-  blue: { num: "text-blue-600", chip: "bg-blue-50 text-blue-600" },
-  yellow: { num: "text-yellow-600", chip: "bg-yellow-50 text-yellow-600" },
-};
-
-export function StatCard({
-  label,
-  value,
-  note,
-  icon: Icon,
-  accent = "slate",
-}: {
-  label: string;
-  value: React.ReactNode;
-  note?: string;
-  icon?: LucideIcon;
-  accent?: Accent;
-}) {
-  const a = ACCENT[accent];
-  return (
-    <Card className="border-0 shadow-sm">
-      <CardContent className="p-5">
-        <div className="flex items-start justify-between">
-          <div className="min-w-0">
-            <p className="text-sm text-slate-500 font-medium">{label}</p>
-            <p className={cn("text-3xl font-bold mt-1 tabular-nums", a.num)}>
-              {value}
-            </p>
-            {note && <p className="text-xs text-slate-400 mt-1">{note}</p>}
-          </div>
-          {Icon && (
-            <div className={cn("p-2.5 rounded-xl flex-shrink-0", a.chip)}>
-              <Icon className="h-5 w-5" />
-            </div>
-          )}
-        </div>
-      </CardContent>
-    </Card>
-  );
+type Accent = 'slate' | 'red' | 'orange' | 'green' | 'blue' | 'yellow';
+const ACCENT: Record<Accent,string> = {slate:'text-[#18263b]',red:'text-[#c93445]',orange:'text-[#d76b23]',green:'text-[#16866a]',blue:'text-[#315ee7]',yellow:'text-[#af7908]'};
+export function StatCard({label,value,note,icon:Icon,accent='slate',href,onClick}: {label:string;value:React.ReactNode;note?:string;icon?:LucideIcon;accent?:Accent;href?:string;onClick?:()=>void}) {
+  const interactive=!!(href||onClick);
+  const cls=cn('v3-kpi relative block w-full min-w-0 rounded-xl border border-border bg-white p-4 text-left shadow-sm',interactive&&'v3-interactive');
+  const content=<><div className="flex items-start justify-between gap-1"><span className="text-xs font-semibold text-muted-foreground">{label}</span>{Icon&&<Icon className={cn('h-4 w-4 shrink-0',ACCENT[accent])}/>}</div><div className={cn('mt-2 text-[29px] font-bold leading-tight tracking-tight tabular-nums break-words',ACCENT[accent])}>{value}</div>{note&&<div className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground">{note}{interactive&&<ArrowUpRight className="h-3 w-3 text-primary shrink-0"/>}</div>}</>;
+  return href?<Link className={cls} href={href}>{content}</Link>:onClick?<button type="button" className={cls} onClick={onClick}>{content}</button>:<div className={cls}>{content}</div>;
 }

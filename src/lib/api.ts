@@ -72,6 +72,7 @@ function useAsync<T>(fetcher: () => Promise<T>, initial: T, deps: unknown[]): As
   const run = useCallback(() => {
     let alive = true;
     setLoading(true);
+    setError(null);
     fetcher()
       .then((d) => alive && setData(d))
       .catch((e) => alive && setError(e instanceof Error ? e.message : "Request failed"))
@@ -123,6 +124,11 @@ export function useScanFindings(scanId: string | undefined) {
     [scanId],
   );
   return { findings: s.data, loading: s.loading, error: s.error, reload: s.reload };
+}
+
+export function useFinding(id: string) {
+  const s = useAsync<Finding | null>(() => apiGet(`/api/findings/${encodeURIComponent(id)}`), null, [id]);
+  return { finding: s.data, loading: s.loading, error: s.error, reload: s.reload };
 }
 
 export function useFindings() {

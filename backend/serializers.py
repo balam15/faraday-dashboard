@@ -38,8 +38,9 @@ def _load_references(raw) -> list:
     return [str(u) for u in val if u] if isinstance(val, list) else []
 
 
-def finding_dict(f: Finding) -> dict:
+def finding_dict(f: Finding, context=None) -> dict:
     return {
+        **(context or {}),
         "id": f.id,
         "title": f.title,
         "severity": f.severity,
@@ -57,6 +58,15 @@ def finding_dict(f: Finding) -> dict:
         "severityJustification": f.severity_justification,
         "status": f.status,
         "foundAt": iso(f.found_at),
+    }
+
+
+def finding_context(scan, tag, app) -> dict:
+    return {
+        "scanId": scan.id, "tagId": tag.id, "tag": tag.tag,
+        "digest": tag.digest, "applicationId": app.id,
+        "applicationName": app.name, "team": app.team or "",
+        "applicationType": app.type, "scannedAt": iso(scan.scanned_at),
     }
 
 
@@ -84,6 +94,8 @@ def scan_dict(s: Scan) -> dict:
         "status": s.status,
         "findings": _counts(s.findings),
         "total": total,
+        "openFindings": _open_counts(s.findings),
+        "mitigated": sum(1 for f in s.findings if f.status == "mitigated"),
         "resolved": resolved,
         "resolvedPct": round(100 * resolved / total) if total else 0,
     }
@@ -129,6 +141,7 @@ def tag_dict(t: ImageTag) -> dict:
         "createdAt": iso(t.created_at),
         "scans": [scan_dict(s) for s in t.scans],
         "totalFindings": total,
+        "openFindings": _open_counts(all_findings),
         "riskScore": risk,
         **_gate_fields(t.gate_status, t.gate_by, t.gate_at, t.gate_note),
     }
@@ -155,6 +168,7 @@ def application_dict(app: Application) -> dict:
         "lastScanned": iso(last_scanned) or iso(app.created_at),
         "riskScore": max_risk,
         "totalFindings": total,
+        "openFindings": _open_counts(f for t in app.image_tags for s in t.scans for f in s.findings),
     }
 
 
@@ -207,6 +221,7 @@ def applications_list(db: Session, allowed_names) -> list[dict]:
     open_by_scan: dict = {}
     total_by_scan: dict = {}
     resolved_by_scan: dict = {}
+    mitigated_by_scan: dict = {}
     if scan_ids:
         agg = (
             db.query(Finding.scan_id, Finding.severity, Finding.status, func.count().label("n"))
@@ -219,6 +234,8 @@ def applications_list(db: Session, allowed_names) -> list[dict]:
             if severity in sev:
                 sev[severity] += n
             total_by_scan[scan_id] = total_by_scan.get(scan_id, 0) + n
+            if status == "mitigated":
+                mitigated_by_scan[scan_id] = mitigated_by_scan.get(scan_id, 0) + n
             if status in _RESOLVED:
                 resolved_by_scan[scan_id] = resolved_by_scan.get(scan_id, 0) + n
             if status == _OPEN:
@@ -249,6 +266,8 @@ def applications_list(db: Session, allowed_names) -> list[dict]:
                 "status": s.status,
                 "findings": sev,
                 "total": total,
+                "openFindings": open_by_scan.get(s.id, scoring.empty_counts()),
+                "mitigated": mitigated_by_scan.get(s.id, 0),
                 "resolved": resolved,
                 "resolvedPct": round(100 * resolved / total) if total else 0,
             })
@@ -264,6 +283,7 @@ def applications_list(db: Session, allowed_names) -> list[dict]:
                 "createdAt": iso(t.created_at),
                 "scans": scan_dicts,
                 "totalFindings": tag_total,
+                "openFindings": tag_open,
                 "riskScore": scoring.risk_score(tag_open),
                 **_gate_fields(t.gate_status, t.gate_by, t.gate_at, t.gate_note),
             },
@@ -273,12 +293,14 @@ def applications_list(db: Session, allowed_names) -> list[dict]:
     out = []
     for a in app_rows:
         total = scoring.empty_counts()
+        open_total = scoring.empty_counts()
         max_risk = 0
         last_scanned = None
         image_tags = []
         for te in tags_by_app.get(a.id, []):
             td = te["dict"]
             total = scoring.add_counts(total, td["totalFindings"])
+            open_total = scoring.add_counts(open_total, td["openFindings"])
             max_risk = max(max_risk, td["riskScore"])
             if te["last_scanned"] and (last_scanned is None or te["last_scanned"] > last_scanned):
                 last_scanned = te["last_scanned"]
@@ -293,5 +315,6 @@ def applications_list(db: Session, allowed_names) -> list[dict]:
             "lastScanned": iso(last_scanned) or iso(a.created_at),
             "riskScore": max_risk,
             "totalFindings": total,
+            "openFindings": open_total,
         })
     return out

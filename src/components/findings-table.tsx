@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { findingHref } from "@/lib/finding-navigation";
 import { SeverityBadge } from "@/components/ui/severity-badge";
 import { Badge } from "@/components/ui/badge";
 import type { Finding } from "@/lib/mock-data";
@@ -57,9 +59,8 @@ export function FindingsTable({
                 <SeverityBadge severity={f.severity} />
               </td>
               <td className="px-4 py-3">
-                <p className="text-[13px] font-medium text-slate-700 max-w-xl truncate">
-                  {f.title}
-                </p>
+                <Link className="text-[13px] font-medium text-slate-700 hover:text-primary break-words" href={findingHref(f.id)}>{f.title}</Link>
+                <p className="text-xs text-muted-foreground">{f.applicationName} · {f.tag} · {f.cve || f.cwe || f.id}</p>
                 {f.filePath && (
                   <p className="text-xs text-slate-400 font-mono truncate max-w-xl">
                     {f.filePath}

@@ -1242,7 +1242,7 @@ def scan_findings(scan_id: str, db: Session = Depends(get_db), user: User = Depe
     scan = db.query(Scan).filter(Scan.id == scan_id).first()
     if not scan or not _app_visible(user, scan.image_tag.application):
         raise HTTPException(status_code=404, detail="Scan not found")
-    return [serializers.finding_dict(f) for f in _ordered_findings(scan.findings)]
+    return [serializers.finding_dict(f, serializers.finding_context(scan, scan.image_tag, scan.image_tag.application)) for f in _ordered_findings(scan.findings)]
 
 
 @app.get("/api/tags/{tag_id}/findings")
@@ -1252,7 +1252,7 @@ def tag_findings(tag_id: str, db: Session = Depends(get_db), user: User = Depend
         raise HTTPException(status_code=404, detail="Tag not found")
     out = []
     for s in tag.scans:
-        out.extend(serializers.finding_dict(f) for f in _ordered_findings(s.findings))
+        out.extend(serializers.finding_dict(f, serializers.finding_context(s, tag, tag.application)) for f in _ordered_findings(s.findings))
     return out
 
 
@@ -1301,7 +1301,7 @@ def list_findings(
 ):
     allowed = _accessible_app_names(user)
     q = (
-        db.query(Finding)
+        db.query(Finding, Scan.id, ImageTag.id, ImageTag.tag, ImageTag.digest, Application.id, Application.name, Application.team, Application.type, Scan.scanned_at)
         .join(Scan, Finding.scan_id == Scan.id)
         .join(ImageTag, Scan.image_tag_id == ImageTag.id)
         .join(Application, ImageTag.application_id == Application.id)
@@ -1317,7 +1317,21 @@ def list_findings(
     if scanner:
         q = q.filter(Finding.scanner == scanner)
     q = q.order_by(Finding.found_at.desc())
-    return [serializers.finding_dict(f) for f in q.all()]
+    return [serializers.finding_dict(f, {
+        "scanId": scan_id, "tagId": tag_id, "tag": tag, "digest": digest,
+        "applicationId": app_id, "applicationName": name, "team": team or "",
+        "applicationType": app_type, "scannedAt": serializers.iso(scanned_at),
+    }) for f, scan_id, tag_id, tag, digest, app_id, name, team, app_type, scanned_at in q.all()]
+
+
+@app.get("/api/findings/{finding_id}")
+def get_finding(finding_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    finding = db.query(Finding).filter(Finding.id == finding_id).first()
+    if not finding or not _finding_visible(user, finding):
+        raise HTTPException(status_code=404, detail="Finding not found")
+    scan = finding.scan
+    tag = scan.image_tag
+    return serializers.finding_dict(finding, serializers.finding_context(scan, tag, tag.application))
 
 
 @app.patch("/api/findings/{finding_id}")

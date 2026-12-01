@@ -14,6 +14,15 @@ export interface SeverityCount {
 
 export interface Finding {
   id: string;
+  applicationId?: string;
+  applicationName?: string;
+  applicationType?: string;
+  team?: string;
+  tagId?: string;
+  tag?: string;
+  digest?: string | null;
+  scanId?: string;
+  scannedAt?: string | null;
   title: string;
   severity: Severity;
   scanner: string;
@@ -40,6 +49,8 @@ export interface ScanResult {
   scannedAt: string;
   findings: SeverityCount;
   status: "completed" | "running" | "failed";
+  openFindings?: SeverityCount;
+  mitigated?: number;
   total?: number;
   resolved?: number;
   resolvedPct?: number;
@@ -52,6 +63,7 @@ export interface ImageTag {
   createdAt: string;
   scans: ScanResult[];
   totalFindings: SeverityCount;
+  openFindings?: SeverityCount;
   riskScore: number;
   gateStatus?: "pass" | "fail" | null;
   gateBy?: string | null;
@@ -69,6 +81,7 @@ export interface Application {
   lastScanned: string;
   riskScore: number;
   totalFindings: SeverityCount;
+  openFindings?: SeverityCount;
 }
 
 export function emptySeverityCount(): SeverityCount {

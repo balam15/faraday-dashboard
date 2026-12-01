@@ -129,3 +129,25 @@
     @apply font-sans;
   }
 }
+/* Vulnera V3 shared workspace assets */
+.v3-interactive, .v3-chart-row { cursor:pointer; transition:background .15s,border-color .15s,box-shadow .15s,transform .15s; }
+.v3-interactive:hover { border-color:#a9baf5; box-shadow:0 4px 14px #315ee715; transform:translateY(-2px); }
+.v3-chart-row { border-radius:6px; }
+.v3-chart-row:hover { background:#eef3ff; }
+.v3-arc:hover circle { filter:brightness(1.12); }
+.v3-arc { cursor:pointer; }
+.v3-interactive:focus-visible,.v3-chart-row:focus-visible,.v3-arc:focus-visible { outline:2px solid #315ee7; outline-offset:3px; }
+.v3-detail-grid { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(260px,1fr); gap:16px; align-items:start; }
+@media(max-width:1100px){ .v3-detail-grid {grid-template-columns:1fr;} }
+.v3-wrap { max-width:1700px; margin-inline:auto; }
+.v3-primary {display:inline-flex;align-items:center;gap:8px;padding:9px 13px;background:#315ee7;color:white;border-radius:7px;font-size:12px;font-weight:600;cursor:pointer;}
+.v3-primary:hover{background:#244bcc}.v3-primary:disabled{opacity:.5;cursor:not-allowed}
+.v3-link {color:#315ee7;font-size:12px;font-weight:600;}.v3-link:hover{text-decoration:underline}
+.v3-error {background:#fff1f2;color:#9f1239;border:1px solid #fecdd3;padding:12px;border-radius:8px;font-size:13px;}
+.v3-empty {padding:36px;text-align:center;color:#6b7b91;font-size:13px;}
+.v3-filter {min-width:125px;border:1px solid #dce3ed;background:white;border-radius:7px;padding:9px 11px;font-size:12px;color:#18263b;max-width:100%;}
+.v3-section {background:white;border:1px solid #e4e9f1;border-radius:11px;padding:18px;box-shadow:0 2px 5px #16243c08;min-width:0;}
+.v3-shell main {min-width:0;}
+.v3-shell [data-slot="card"] {box-shadow:0 2px 5px #16243c08;}
+.v3-shell [data-slot="card-title"] {color:#18263b;}
+@media(max-width:640px){.v3-shell main>div>.p-6{padding:16px;}.v3-wrap{padding:16px;}.v3-kpi{padding:12px;}}

@@ -35,9 +35,9 @@ export default function RemediationPage() {
       />
       <div className="p-6 space-y-6">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <StatCard label="Open" value={open.length} note="Active findings" accent="red" icon={AlertTriangle} />
-          <StatCard label="Mitigated" value={mitigated.length} note="Remediated" accent="green" icon={CheckCircle2} />
-          <StatCard label="Accepted" value={accepted.length} note="Risk accepted" accent="blue" icon={ShieldCheck} />
+          <StatCard label="Open" value={open.length} note="Active findings" href="/dashboard/findings?status=open" accent="red" icon={AlertTriangle} />
+          <StatCard label="Mitigated" value={mitigated.length} note="Recorded mitigation" href="/dashboard/findings?status=mitigated" accent="green" icon={CheckCircle2} />
+          <StatCard label="Accepted" value={accepted.length} note="Risk accepted" href="/dashboard/findings?status=accepted" accent="blue" icon={ShieldCheck} />
         </div>
 
         <Toolbar

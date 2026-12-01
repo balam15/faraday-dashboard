@@ -8,7 +8,7 @@ export default function DashboardLayout({
   return (
     <div className="min-h-screen bg-[#f4f6fa]">
       <Sidebar />
-      <div className="pl-64">
+      <div className="v3-shell lg:pl-[244px] min-w-0">
         <main>{children}</main>
       </div>
     </div>

@@ -1,174 +1,40 @@
 "use client";
-
-import { useMemo, useState } from "react";
-import { useApplications, useFindings } from "@/lib/api";
-import { Header } from "@/components/layout/header";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { StatCard } from "@/components/ui/stat-card";
-import { Toolbar } from "@/components/ui/toolbar";
-import { AppInventoryTable } from "@/components/app-inventory-table";
-import { appOpenTotal, appMitigated } from "@/lib/app-metrics";
-import { isActive, slaStatus } from "@/lib/finding-utils";
-import { emptySeverityCount, type Severity } from "@/lib/mock-data";
-import { AppWindow, ScanLine, AlertTriangle, ShieldCheck, Clock, TrendingUp } from "lucide-react";
-
-const SEV_COLOR: Record<Exclude<Severity, "info">, string> = {
-  critical: "#d83f50",
-  high: "#ed8b40",
-  medium: "#e6b33d",
-  low: "#4b78dc",
-};
-const SEV_LABEL: Record<string, string> = {
-  critical: "Critical",
-  high: "High",
-  medium: "Medium",
-  low: "Low",
-};
-
-function pct(n: number, d: number) {
-  return d ? Math.round((n / d) * 1000) / 10 : 0;
-}
-
-export default function DashboardPage() {
-  const { applications } = useApplications();
-  const { findings } = useFindings();
-  const [filters, setFilters] = useState<Record<string, string>>({ team: "all", type: "all" });
-
-  const teams = useMemo(
-    () => Array.from(new Set(applications.map((a) => a.team).filter(Boolean))) as string[],
-    [applications],
-  );
-  const types = useMemo(() => Array.from(new Set(applications.map((a) => a.type))), [applications]);
-
-  const scoped = applications
-    .filter((a) => filters.team === "all" || a.team === filters.team)
-    .filter((a) => filters.type === "all" || a.type === filters.type)
-    .sort((a, b) => b.riskScore - a.riskScore);
-
-  // Metrics derived from the scoped applications' open-severity aggregates.
-  const openBySev = scoped.reduce((acc, a) => {
-    acc.critical += a.totalFindings.critical;
-    acc.high += a.totalFindings.high;
-    acc.medium += a.totalFindings.medium;
-    acc.low += a.totalFindings.low;
-    acc.info += a.totalFindings.info;
-    return acc;
-  }, emptySeverityCount());
-  const openTotal = scoped.reduce((n, a) => n + appOpenTotal(a), 0);
-  const mitigated = scoped.reduce((n, a) => n + appMitigated(a), 0);
-  const totalFindings = openTotal + mitigated;
-  const highestRisk = Math.max(0, ...scoped.map((a) => a.riskScore));
-  const overdueSla = findings.filter((f) => isActive(f) && slaStatus(f) === "Overdue").length;
-
-  // Donut segments (open / mitigated / other).
-  const other = Math.max(0, totalFindings - openTotal - mitigated);
-  const oPct = pct(openTotal, totalFindings);
-  const mPct = pct(openTotal + mitigated, totalFindings);
-  const donutBg = `conic-gradient(#d83f50 0 ${oPct}%, #20a184 ${oPct}% ${mPct}%, #aab5c6 ${mPct}% 100%)`;
-
-  const sevMax = Math.max(1, openBySev.critical, openBySev.high, openBySev.medium, openBySev.low);
-
-  return (
-    <div>
-      <Header title="Dashboard" subtitle="Application security posture and remediation performance" />
-
-      <div className="p-6 space-y-5">
-        <Toolbar
-          filters={[
-            { key: "team", label: "teams", options: teams },
-            { key: "type", label: "types", options: types },
-          ]}
-          values={filters}
-          onChange={(k, v) => setFilters((f) => ({ ...f, [k]: v }))}
-          onReset={() => setFilters({ team: "all", type: "all" })}
-          note="Snapshot · illustrative"
-        />
-
-        {/* 6 KPIs */}
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
-          <StatCard label="Applications" value={scoped.length} note="In selected scope" icon={AppWindow} />
-          <StatCard label="Total findings" value={totalFindings} note="All statuses" icon={ScanLine} />
-          <StatCard label="Open findings" value={openTotal} note={`${openBySev.critical} critical active`} accent="red" icon={AlertTriangle} />
-          <StatCard label="Mitigated" value={mitigated} note={`${pct(mitigated, totalFindings)}% resolved`} accent="green" icon={ShieldCheck} />
-          <StatCard label="Overdue SLA" value={overdueSla} note="Requires attention" accent="orange" icon={Clock} />
-          <StatCard label="Highest risk" value={highestRisk} note="Snapshot score" accent="blue" icon={TrendingUp} />
-        </div>
-
-        {/* Donut + severity distribution */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <Card className="border-0 shadow-sm">
-            <CardHeader className="px-5 pt-5 pb-2">
-              <CardTitle className="text-sm font-semibold text-slate-700">Findings status</CardTitle>
-              <p className="text-xs text-slate-400">All detected findings</p>
-            </CardHeader>
-            <CardContent className="px-5 pb-5">
-              <div className="flex items-center justify-around gap-4 flex-wrap min-h-[170px]">
-                <div
-                  className="h-[150px] w-[150px] rounded-full grid place-items-center flex-none"
-                  style={{ background: donutBg }}
-                >
-                  <div className="h-[112px] w-[112px] rounded-full bg-white grid place-content-center text-center">
-                    <b className="text-3xl leading-none text-slate-800">{totalFindings}</b>
-                    <span className="text-[11px] text-slate-400 mt-1">Total findings</span>
-                  </div>
-                </div>
-                <div className="grid gap-2.5 text-xs min-w-[120px]">
-                  <LegendRow color="#d83f50" label="Open" value={openTotal} />
-                  <LegendRow color="#20a184" label="Mitigated" value={mitigated} />
-                  <LegendRow color="#aab5c6" label="Other" value={other} />
-                  <span className="text-[11px] text-slate-400">{pct(mitigated, totalFindings)}% resolved</span>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-0 shadow-sm">
-            <CardHeader className="px-5 pt-5 pb-2">
-              <CardTitle className="text-sm font-semibold text-slate-700">Active severity distribution</CardTitle>
-              <p className="text-xs text-slate-400">Excludes resolved and accepted findings</p>
-            </CardHeader>
-            <CardContent className="px-5 pb-5 space-y-3 pt-2">
-              {(["critical", "high", "medium", "low"] as const).map((sev) => (
-                <div key={sev} className="flex items-center gap-3 text-xs">
-                  <span className="w-16 text-slate-600">{SEV_LABEL[sev]}</span>
-                  <div className="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
-                    <div
-                      className="h-full rounded-full"
-                      style={{ width: `${(openBySev[sev] / sevMax) * 100}%`, background: SEV_COLOR[sev] }}
-                    />
-                  </div>
-                  <span className="w-6 text-right font-semibold text-slate-700 tabular-nums">{openBySev[sev]}</span>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Application risk overview */}
-        <Card className="border-0 shadow-sm">
-          <CardHeader className="px-5 pt-5 pb-3">
-            <CardTitle className="text-sm font-semibold text-slate-700">
-              Application risk overview
-              <span className="ml-2 text-xs font-normal text-slate-400">
-                Risk scores and gate status from latest snapshot
-              </span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            <AppInventoryTable apps={scoped} />
-          </CardContent>
-        </Card>
-      </div>
-    </div>
-  );
-}
-
-function LegendRow({ color, label, value }: { color: string; label: string; value: number }) {
-  return (
-    <div className="flex items-center gap-2">
-      <i className="h-2 w-2 rounded-full inline-block flex-none" style={{ background: color }} />
-      <span className="text-slate-600">{label}</span>
-      <b className="ml-auto text-slate-800 tabular-nums">{value}</b>
-    </div>
-  );
+import { useState } from 'react';
+import Link from 'next/link';
+import { useApplications,useFindings } from '@/lib/api';
+import { Header } from '@/components/layout/header';
+import { Card,CardContent,CardHeader,CardTitle } from '@/components/ui/card';
+import { StatCard } from '@/components/ui/stat-card';
+import { Toolbar } from '@/components/ui/toolbar';
+import { FindingsDonut } from '@/components/ui/donut';
+import { SeverityBars } from '@/components/ui/severity-bars';
+import { AppInventoryTable } from '@/components/app-inventory-table';
+import { isActive,slaStatus,ageDays } from '@/lib/finding-utils';
+import { emptySeverityCount } from '@/lib/mock-data';
+import { findingsHref,exportFindings } from '@/lib/finding-navigation';
+import { AppWindow,ScanLine,AlertTriangle,ShieldCheck,Clock,TrendingUp,Download } from 'lucide-react';
+const initial={team:'all',type:'all',app:'all'};
+const ages=[{id:'0-7',label:'0–7 days',lo:0,hi:7,color:'#38a58b'},{id:'8-14',label:'8–14 days',lo:8,hi:14,color:'#79b99c'},{id:'15-30',label:'15–30 days',lo:15,hi:30,color:'#e6b33d'},{id:'31-60',label:'31–60 days',lo:31,hi:60,color:'#ed8b40'},{id:'61+',label:'> 60 days',lo:61,hi:Infinity,color:'#d83f50'}];
+export default function DashboardPage(){
+ const apps=useApplications(), records=useFindings();
+ const [filters,setFilters]=useState<Record<string,string>>(initial);
+ const scoped=apps.applications.filter(a=>(filters.team==='all'||a.team===filters.team)&&(filters.type==='all'||a.type===filters.type)&&(filters.app==='all'||a.name===filters.app)).sort((a,b)=>b.riskScore-a.riskScore);
+ const ids=new Set(scoped.map(a=>a.id));const fs=records.findings.filter(f=>!!f.applicationId&&ids.has(f.applicationId));
+ const open=fs.filter(isActive),mitigated=fs.filter(f=>f.status==='mitigated').length,other=fs.length-open.length-mitigated;
+ const counts=emptySeverityCount();open.forEach(f=>counts[f.severity]++);
+ const overdue=open.filter(f=>slaStatus(f)==='Overdue').length;
+ const href=(extra:Record<string,string>={})=>findingsHref({...filters,...extra});
+ const linkMap={all:href(),open:href({status:'open'}),mitigated:href({status:'mitigated'}),other:href({status:'other'})};
+ const appOptions=apps.applications.filter(a=>(filters.team==='all'||a.team===filters.team)&&(filters.type==='all'||a.type===filters.type)).map(a=>a.name);
+ const buckets=ages.map(b=>({...b,n:open.filter(f=>ageDays(f)>=b.lo&&ageDays(f)<=b.hi).length}));const max=Math.max(1,...buckets.map(b=>b.n));
+ return <div><Header title="Workspace / Dashboard" subtitle="Application security"/><div className="v3-wrap p-6 space-y-5">
+ <div className="flex items-center justify-between gap-3 flex-wrap"><div><h2 className="text-2xl font-bold tracking-tight">Security Overview</h2><p className="text-sm text-muted-foreground">Current imported findings across all accessible tags and scanners</p></div><button type="button" className="v3-primary" disabled={apps.loading||records.loading||!!apps.error||!!records.error} onClick={()=>exportFindings(fs)}><Download className="h-4 w-4"/> Export CSV</button></div>
+ <Toolbar filters={[{key:'team',label:'teams',options:[...new Set(apps.applications.map(a=>a.team).filter(Boolean))]},{key:'type',label:'types',options:[...new Set(apps.applications.map(a=>a.type))]},{key:'app',label:'applications',options:appOptions}]} values={filters} onChange={(k,v)=>setFilters(f=>({...f,[k]:v,...(k==='team'||k==='type'?{app:'all'}:{})}))} onReset={()=>setFilters(initial)} note="Live API · current records"/>
+ {apps.error||records.error?<p role="alert" className="v3-error">Unable to load dashboard: {apps.error||records.error} <button className="underline" onClick={()=>{apps.reload();records.reload();}}>Retry</button></p>:apps.loading||records.loading?<div className="v3-empty">Loading security overview…</div>:<>
+ <div className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-6 gap-4"><StatCard label="Applications" value={scoped.length} note="In selected scope" icon={AppWindow} href={'/dashboard/applications?'+new URLSearchParams(filters).toString()}/><StatCard label="Total findings" value={fs.length} note="All statuses" icon={ScanLine} href={href()}/><StatCard label="Open findings" value={open.length} note={`${counts.critical} critical active`} accent="red" icon={AlertTriangle} href={linkMap.open}/><StatCard label="Mitigated" value={mitigated} note={`${fs.length?Math.round(mitigated/fs.length*1000)/10:0}% mitigated`} accent="green" icon={ShieldCheck} href={linkMap.mitigated}/><StatCard label="Overdue SLA" value={overdue} note="Requires attention" accent="orange" icon={Clock} href={href({status:'open',sla:'Overdue'})}/><StatCard label="Highest risk" value={scoped[0]?.riskScore??'—'} note="Maximum tag risk score" accent="blue" icon={TrendingUp} href={scoped[0]?`/dashboard/applications/${scoped[0].id}`:undefined}/></div>
+ <div className="grid grid-cols-1 lg:grid-cols-[1.25fr_1fr] gap-4"><Card><CardHeader><CardTitle>Findings status</CardTitle><p className="text-xs text-muted-foreground">All detected findings</p></CardHeader><CardContent><FindingsDonut open={open.length} mitigated={mitigated} other={other} links={linkMap}/></CardContent></Card><Card><CardHeader><div className="flex items-center justify-between gap-2"><CardTitle>Active severity distribution</CardTitle><Link className="v3-link" href={linkMap.open}>View findings →</Link></div><p className="text-xs text-muted-foreground">Open findings only · includes info</p></CardHeader><CardContent><SeverityBars counts={counts} href={severity=>href({severity,status:'open'})}/></CardContent></Card></div>
+ <Card><CardHeader><div className="flex items-center justify-between gap-2"><CardTitle>Application risk overview</CardTitle><Link className="v3-link" href={'/dashboard/applications?'+new URLSearchParams(filters).toString()}>All applications →</Link></div><p className="text-xs text-muted-foreground">Risk score uses the maximum risk across current tags; gate is an aggregate of tag reviews.</p></CardHeader><CardContent className="p-0"><AppInventoryTable apps={scoped}/></CardContent></Card>
+ <div className="grid grid-cols-1 lg:grid-cols-2 gap-4"><Card><CardHeader><CardTitle>Vulnerability aging</CardTitle><p className="text-xs text-muted-foreground">Open findings · age from recorded detection date</p></CardHeader><CardContent>{buckets.map(b=><Link key={b.id} href={href({status:'open',age:b.id})} className="v3-chart-row flex items-center gap-3 p-2 text-xs"><span className="w-24">{b.label}</span><span className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden"><span className="block h-full" style={{width:`${b.n/max*100}%`,background:b.color}}/></span><b className="w-10 text-right">{b.n} ↗</b></Link>)}</CardContent></Card><Card><CardHeader><div className="flex items-center justify-between"><CardTitle>Remediation SLA</CardTitle><Link className="v3-link" href="/dashboard/sla">SLA details →</Link></div><p className="text-xs text-muted-foreground">Based on existing application SLA windows</p></CardHeader><CardContent><div className="grid grid-cols-3 gap-2">{['Within SLA','Due soon','Overdue'].map((s,i)=><Link key={s} href={href({status:'open',sla:s})} className="v3-chart-row p-2"><p className="text-xs text-muted-foreground">{s} ↗</p><b className={`text-2xl ${['text-green-700','text-amber-700','text-red-700'][i]}`}>{open.filter(f=>slaStatus(f)===s).length}</b></Link>)}</div><div className="h-3 rounded-full overflow-hidden flex bg-slate-100 mt-3">{['Within SLA','Due soon','Overdue'].map((s,i)=><span key={s} style={{background:['#20a184','#e6b33d','#d83f50'][i],width:`${open.length?open.filter(f=>slaStatus(f)===s).length/open.length*100:0}%`}}/>)}</div><p className="mt-3 text-xs text-muted-foreground">{open.length?Math.round((open.length-overdue)/open.length*1000)/10+'% not overdue':'No open findings'}</p></CardContent></Card></div>
+ <p className="text-xs text-muted-foreground">Other = accepted + false positive. Current imported records are not deduplicated across tags. Scanner severities are not necessarily CVSS scores.</p></>}
+ </div></div>;
 }

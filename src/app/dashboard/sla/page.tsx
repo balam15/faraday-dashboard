@@ -1,5 +1,6 @@
 "use client";
 
+import { findingsHref } from "@/lib/finding-navigation";
 import { useState } from "react";
 import { useFindings } from "@/lib/api";
 import { Header } from "@/components/layout/header";
@@ -55,9 +56,9 @@ export default function SlaPage() {
           note="Open findings only"
         />
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <StatCard label="Within SLA" value={within} note="On track" accent="green" icon={CheckCircle2} />
-          <StatCard label="Due soon" value={dueSoon} note="Within 3 days of deadline" accent="orange" icon={Clock} />
-          <StatCard label="Overdue" value={overdue.length} note="Past remediation window" accent="red" icon={AlertTriangle} />
+          <StatCard label="Within SLA" value={within} note="On track" href={findingsHref({status:"open",severity:filters.severity,sla:"Within SLA"})} accent="green" icon={CheckCircle2} />
+          <StatCard label="Due soon" value={dueSoon} note="Within 3 days of deadline" href={findingsHref({status:"open",severity:filters.severity,sla:"Due soon"})} accent="orange" icon={Clock} />
+          <StatCard label="Overdue" value={overdue.length} note="Past remediation window" href={findingsHref({status:"open",severity:filters.severity,sla:"Overdue"})} accent="red" icon={AlertTriangle} />
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

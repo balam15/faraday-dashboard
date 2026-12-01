@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Application } from "@/lib/mock-data";
 import { getRiskBadgeClass } from "@/lib/mock-data";
 import { appOpenTotal, appMitigated, appGate } from "@/lib/app-metrics";
+import { findingsHref } from "@/lib/finding-navigation";
 import { ArrowRight } from "lucide-react";
 
 function GatePill({ app }: { app: Application }) {
@@ -56,13 +57,13 @@ export function AppInventoryTable({ apps }: { apps: Application[] }) {
                 </span>
               </td>
               <td className="px-4 py-3 text-xs font-semibold text-red-600 tabular-nums">
-                {app.totalFindings.critical}
+                <Link className="hover:underline" href={findingsHref({appId:app.id,status:"open",severity:"critical"})}>{(app.openFindings ?? app.totalFindings).critical}</Link>
               </td>
               <td className="px-4 py-3 text-xs font-semibold text-orange-600 tabular-nums">
-                {app.totalFindings.high}
+                <Link className="hover:underline" href={findingsHref({appId:app.id,status:"open",severity:"high"})}>{(app.openFindings ?? app.totalFindings).high}</Link>
               </td>
-              <td className="px-4 py-3 text-xs tabular-nums text-slate-700">{appOpenTotal(app)}</td>
-              <td className="px-4 py-3 text-xs tabular-nums text-slate-500">{appMitigated(app)}</td>
+              <td className="px-4 py-3 text-xs tabular-nums text-slate-700"><Link className="hover:underline" href={findingsHref({appId:app.id,status:"open"})}>{appOpenTotal(app)}</Link></td>
+              <td className="px-4 py-3 text-xs tabular-nums text-slate-500"><Link className="hover:underline" href={findingsHref({appId:app.id,status:"mitigated"})}>{appMitigated(app)}</Link></td>
               <td className="px-4 py-3"><GatePill app={app} /></td>
               <td className="px-4 py-3">
                 <Link

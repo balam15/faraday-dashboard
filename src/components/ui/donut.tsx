@@ -1,49 +1,7 @@
-function pct(n: number, d: number) {
-  return d ? Math.round((n / d) * 1000) / 10 : 0;
-}
-
-/**
- * Findings-status donut (conic-gradient) with centre total + legend,
- * matching the Vulnera v3 mockup.
- */
-export function FindingsDonut({
-  open,
-  mitigated,
-  other = 0,
-}: {
-  open: number;
-  mitigated: number;
-  other?: number;
-}) {
-  const total = open + mitigated + other;
-  const oPct = pct(open, total);
-  const mPct = pct(open + mitigated, total);
-  const bg = `conic-gradient(#d83f50 0 ${oPct}%, #20a184 ${oPct}% ${mPct}%, #aab5c6 ${mPct}% 100%)`;
-
-  return (
-    <div className="flex items-center justify-around gap-4 flex-wrap min-h-[170px]">
-      <div className="h-[150px] w-[150px] rounded-full grid place-items-center flex-none" style={{ background: bg }}>
-        <div className="h-[112px] w-[112px] rounded-full bg-white grid place-content-center text-center">
-          <b className="text-3xl leading-none text-slate-800">{total}</b>
-          <span className="text-[11px] text-slate-400 mt-1">Total findings</span>
-        </div>
-      </div>
-      <div className="grid gap-2.5 text-xs min-w-[120px]">
-        <Row color="#d83f50" label="Open" value={open} />
-        <Row color="#20a184" label="Mitigated" value={mitigated} />
-        <Row color="#aab5c6" label="Other" value={other} />
-        <span className="text-[11px] text-slate-400">{pct(mitigated, total)}% resolved</span>
-      </div>
-    </div>
-  );
-}
-
-function Row({ color, label, value }: { color: string; label: string; value: number }) {
-  return (
-    <div className="flex items-center gap-2">
-      <i className="h-2 w-2 rounded-full inline-block flex-none" style={{ background: color }} />
-      <span className="text-slate-600">{label}</span>
-      <b className="ml-auto text-slate-800 tabular-nums">{value}</b>
-    </div>
-  );
+import Link from 'next/link';
+export function FindingsDonut({open,mitigated,other=0,links}: {open:number;mitigated:number;other?:number;links?:Record<string,string>}) {
+ const total=open+mitigated+other;
+ const parts=[{name:'Open',key:'open',color:'#d83f50',n:open},{name:'Mitigated',key:'mitigated',color:'#20a184',n:mitigated},{name:'Other',key:'other',color:'#aab5c6',n:other}];
+ let offset=0;
+ return <div className="flex items-center justify-around gap-5 flex-wrap min-h-[180px]"><svg className="w-[180px] h-[180px] shrink-0" viewBox="0 0 180 180" aria-label="Finding status distribution"><circle cx="90" cy="90" r="68" fill="none" stroke="#edf0f5" strokeWidth="18"/>{parts.map(p=>{const length=total?p.n/total*100:0;const start=offset;offset+=length;const arc=<circle key={p.key} cx="90" cy="90" r="68" pathLength="100" fill="none" stroke={p.color} strokeWidth="18" strokeDasharray={`${length} ${100-length}`} strokeDashoffset={-start} transform="rotate(-90 90 90)"><title>{p.name}: {p.n}</title></circle>;return length>0?(links?.[p.key]?<a key={p.key} href={links[p.key]} className="v3-arc" aria-label={`${p.name}: ${p.n}`}>{arc}</a>:arc):null;})}{links?.all?<a href={links.all} className="v3-arc" aria-label="All findings"><circle cx="90" cy="90" r="54" fill="white"/><text x="90" y="91" textAnchor="middle" fontSize="32" fontWeight="700" fill="#18263b">{total}</text><text x="90" y="109" textAnchor="middle" fontSize="11" fill="#6b7b91">Total findings</text></a>:<><text x="90" y="91" textAnchor="middle" fontSize="32" fontWeight="700" fill="#18263b">{total}</text><text x="90" y="109" textAnchor="middle" fontSize="11" fill="#6b7b91">Total findings</text></>}</svg><div className="grid gap-1 text-xs min-w-[135px]">{parts.map(p=>{const content=<><i className="h-2 w-2 rounded-full inline-block shrink-0" style={{background:p.color}}/><span>{p.name}</span><b className="ml-auto tabular-nums">{p.n}{links?.[p.key]?' ↗':''}</b></>;return links?.[p.key]?<Link key={p.key} href={links[p.key]} className="v3-chart-row flex items-center gap-2 p-2">{content}</Link>:<div key={p.key} className="flex items-center gap-2 p-2">{content}</div>;})}<span className="text-[11px] text-muted-foreground px-2">{total?Math.round(mitigated/total*1000)/10:0}% mitigated</span></div></div>;
 }
