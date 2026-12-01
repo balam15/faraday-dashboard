@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useApplications } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Toolbar } from "@/components/ui/toolbar";
 
 const STATUS_BADGE: Record<string, string> = {
   completed: "bg-green-100 text-green-700",
@@ -14,8 +15,9 @@ const STATUS_BADGE: Record<string, string> = {
 
 export default function ScanHistoryPage() {
   const { applications } = useApplications();
+  const [filters, setFilters] = useState<Record<string, string>>({ scanner: "all", type: "all", status: "all" });
 
-  const scans = useMemo(
+  const allScans = useMemo(
     () =>
       applications
         .flatMap((app) =>
@@ -34,13 +36,32 @@ export default function ScanHistoryPage() {
     [applications],
   );
 
+  const scanners = useMemo(() => Array.from(new Set(allScans.map((s) => s.scanner))), [allScans]);
+  const types = useMemo(() => Array.from(new Set(allScans.map((s) => s.scanType))), [allScans]);
+
+  const scans = allScans
+    .filter((s) => filters.scanner === "all" || s.scanner === filters.scanner)
+    .filter((s) => filters.type === "all" || s.scanType === filters.type)
+    .filter((s) => filters.status === "all" || s.status === filters.status);
+
   return (
     <div>
       <Header
         title="Scan History"
         subtitle="Imported scanner results across all applications"
       />
-      <div className="p-6">
+      <div className="p-6 space-y-4">
+        <Toolbar
+          filters={[
+            { key: "scanner", label: "scanners", options: scanners },
+            { key: "type", label: "types", options: types },
+            { key: "status", label: "statuses", options: ["completed", "running", "failed"] },
+          ]}
+          values={filters}
+          onChange={(k, v) => setFilters((f) => ({ ...f, [k]: v }))}
+          onReset={() => setFilters({ scanner: "all", type: "all", status: "all" })}
+          note={`${allScans.length} total scans`}
+        />
         <Card className="border-0 shadow-sm">
           <CardHeader className="px-5 pt-5 pb-3">
             <CardTitle className="text-sm font-semibold text-slate-700">

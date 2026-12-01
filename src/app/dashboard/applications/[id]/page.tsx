@@ -13,6 +13,10 @@ import { Header } from "@/components/layout/header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { SeverityCounts } from "@/components/ui/severity-badge";
+import { StatCard } from "@/components/ui/stat-card";
+import { FindingsDonut } from "@/components/ui/donut";
+import { SeverityBars } from "@/components/ui/severity-bars";
+import { appOpenTotal, appMitigated, appGate } from "@/lib/app-metrics";
 import {
   ChevronRight,
   Tag,
@@ -28,6 +32,9 @@ import {
   ShieldCheck,
   ShieldX,
   ShieldQuestion,
+  AlertTriangle,
+  Layers,
+  Boxes,
 } from "lucide-react";
 import type { ImageTag } from "@/lib/mock-data";
 
@@ -226,6 +233,134 @@ function GateControl({
   );
 }
 
+function ImageTagCard({
+  app,
+  imageTag,
+  idx,
+  canManageApps,
+  canGate,
+  onChanged,
+  onDeleteTag,
+}: {
+  app: NonNullable<ReturnType<typeof useApplication>["application"]>;
+  imageTag: ImageTag;
+  idx: number;
+  canManageApps: boolean;
+  canGate: boolean;
+  onChanged: () => void;
+  onDeleteTag: (id: string, name: string) => void;
+}) {
+  return (
+    <div className="border border-slate-100 rounded-xl p-4 hover:border-slate-200 transition-colors bg-slate-50/50">
+      <div className="flex items-start justify-between mb-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              <Tag className="h-4 w-4 text-blue-500" />
+              <span className="font-mono font-semibold text-slate-800">{imageTag.tag}</span>
+            </div>
+            {idx === 0 && (
+              <Badge className="text-[10px] px-1.5 py-0 bg-blue-600 text-white border-0">latest</Badge>
+            )}
+          </div>
+          <div className="flex items-center gap-3 mt-1.5">
+            {imageTag.digest && (
+              <span className="flex items-center gap-1 text-xs text-slate-400 font-mono">
+                <Hash className="h-3 w-3" />
+                {imageTag.digest.slice(0, 20)}...
+              </span>
+            )}
+            <span className="flex items-center gap-1 text-xs text-slate-400">
+              <Clock className="h-3 w-3" />
+              {formatDate(imageTag.createdAt)}
+            </span>
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+          <SeverityCounts
+            critical={imageTag.totalFindings.critical}
+            high={imageTag.totalFindings.high}
+            medium={imageTag.totalFindings.medium}
+            low={imageTag.totalFindings.low}
+            info={imageTag.totalFindings.info}
+          />
+          <span className={`text-sm font-bold px-2 py-0.5 rounded-lg ${getRiskBadgeClass(imageTag.riskScore)}`}>
+            {imageTag.riskScore}
+          </span>
+          <DownloadReportButton appId={app.id} tagId={imageTag.id} tagName={imageTag.tag} />
+          {canManageApps && (
+            <button
+              onClick={() => onDeleteTag(imageTag.id, imageTag.tag)}
+              className="flex items-center justify-center h-8 w-8 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+              title="Delete this image tag"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <GateControl imageTag={imageTag} canGate={canGate} onChanged={onChanged} />
+
+      <div className="space-y-2">
+        <p className="text-xs font-medium text-slate-500 flex items-center gap-1.5 mb-2">
+          <ScanLine className="h-3.5 w-3.5" />
+          Scan Results
+        </p>
+        {imageTag.scans.map((scan) => (
+          <Link
+            key={scan.id}
+            href={`/dashboard/applications/${app.id}/tags/${imageTag.id}/scans/${scan.id}`}
+            className="flex items-center gap-3 bg-white rounded-lg px-4 py-3 border border-slate-100 hover:border-blue-200 hover:shadow-sm transition-all group"
+          >
+            <span className="text-lg">{scannerIcons[scan.scanner] || "🔧"}</span>
+            <div className="flex-1">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium text-slate-700 group-hover:text-blue-600 transition-colors">
+                  {scan.scanner}
+                </span>
+                <Badge
+                  variant="outline"
+                  className={`text-[10px] px-1.5 py-0 border ${scanTypeColor[scan.scanType] || "bg-gray-100 text-gray-600"}`}
+                >
+                  {scan.scanType}
+                </Badge>
+                <span className="text-[10px] text-slate-400">{scan.format}</span>
+              </div>
+              <div className="flex items-center gap-2 mt-0.5">
+                <p className="text-xs text-slate-400">Scanned {formatDate(scan.scannedAt)}</p>
+                {(scan.total ?? 0) > 0 && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700">
+                    <span className="h-1.5 w-8 rounded-full bg-slate-100 overflow-hidden">
+                      <span className="block h-full rounded-full bg-emerald-500" style={{ width: `${scan.resolvedPct ?? 0}%` }} />
+                    </span>
+                    {scan.resolvedPct ?? 0}% resolved
+                  </span>
+                )}
+              </div>
+            </div>
+            <SeverityCounts
+              critical={scan.findings.critical}
+              high={scan.findings.high}
+              medium={scan.findings.medium}
+              low={scan.findings.low}
+              info={scan.findings.info}
+            />
+            <div className="flex items-center gap-1.5 ml-2">
+              <ScanStatusIcon status={scan.status} />
+              <span className="text-xs text-slate-500 capitalize">{scan.status}</span>
+            </div>
+            <ChevronRight className="h-4 w-4 text-slate-300 group-hover:text-slate-500 ml-1 transition-colors" />
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const TABS = ["Overview", "Image Tags", "Scan Results"] as const;
+type TabName = (typeof TABS)[number];
+
 export default function ApplicationDetailPage() {
   const params = useParams();
   const router = useRouter();
@@ -234,6 +369,7 @@ export default function ApplicationDetailPage() {
   const canManageApps = !!me?.permissions.includes("manage_applications");
   const canGate = !!me?.permissions.includes("manage_findings");
   const { confirm, ConfirmModal } = useConfirm();
+  const [tab, setTab] = useState<TabName>("Overview");
 
   async function handleDeleteApp() {
     if (!app) return;
@@ -266,10 +402,7 @@ export default function ApplicationDetailPage() {
     }
   }
 
-  if (loading) {
-    return <div className="p-6" />;
-  }
-
+  if (loading) return <div className="p-6" />;
   if (!app) {
     return (
       <div className="p-6">
@@ -278,14 +411,17 @@ export default function ApplicationDetailPage() {
     );
   }
 
+  const open = appOpenTotal(app);
+  const mitigated = appMitigated(app);
+  const criticalHigh = app.totalFindings.critical + app.totalFindings.high;
+  const gate = appGate(app);
+  const allScans = app.imageTags.flatMap((t) => t.scans.map((s) => ({ ...s, tagName: t.tag, tagId: t.id })));
+
   return (
     <div>
-      <Header
-        title={app.name}
-        subtitle={`${app.description} · Team: ${app.team}`}
-      />
+      <Header title={app.name} subtitle={`${app.description || app.type} · Team: ${app.team || "—"}`} />
 
-      <div className="p-6 space-y-6">
+      <div className="p-6 space-y-5">
         <div className="flex items-center justify-between">
           <Link
             href="/dashboard/applications"
@@ -305,188 +441,133 @@ export default function ApplicationDetailPage() {
           )}
         </div>
 
-        {/* App summary */}
-        <div className="grid grid-cols-4 gap-4">
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-4">
-              <p className="text-xs text-slate-500 mb-1">Risk Score</p>
-              <p
-                className={`text-2xl font-bold ${
-                  app.riskScore >= 75
-                    ? "text-red-600"
-                    : app.riskScore >= 50
-                    ? "text-orange-600"
-                    : app.riskScore >= 25
-                    ? "text-yellow-600"
-                    : "text-green-600"
-                }`}
-              >
-                {app.riskScore}
-              </p>
-            </CardContent>
-          </Card>
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-4">
-              <p className="text-xs text-slate-500 mb-1">Critical + High</p>
-              <p className="text-2xl font-bold text-slate-800">
-                {app.totalFindings.critical + app.totalFindings.high}
-              </p>
-            </CardContent>
-          </Card>
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-4">
-              <p className="text-xs text-slate-500 mb-1">Image Tags</p>
-              <p className="text-2xl font-bold text-slate-800">
-                {app.imageTags.length}
-              </p>
-            </CardContent>
-          </Card>
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-4">
-              <p className="text-xs text-slate-500 mb-1">Last Scanned</p>
-              <p className="text-sm font-semibold text-slate-700 mt-1">
-                {new Date(app.lastScanned).toLocaleDateString()}
-              </p>
-            </CardContent>
-          </Card>
+        {/* 6 KPIs */}
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
+          <StatCard label="Risk score" value={app.riskScore} note="Snapshot" accent="blue" />
+          <StatCard label="Open findings" value={open} note="Active" accent="red" icon={AlertTriangle} />
+          <StatCard label="Mitigated" value={mitigated} note="Resolved" accent="green" icon={ShieldCheck} />
+          <StatCard label="Critical + High" value={criticalHigh} note="Active only" accent="orange" />
+          <StatCard label="Image tags" value={app.imageTags.length} note="Scanned" icon={Layers} />
+          <StatCard
+            label="Gate"
+            value={<span className="text-base">{gate === "pass" ? "PASS" : gate === "fail" ? "FAIL" : "—"}</span>}
+            note="Aggregate"
+            accent={gate === "pass" ? "green" : gate === "fail" ? "red" : "slate"}
+          />
         </div>
 
-        {/* Image tags */}
-        <Card className="border-0 shadow-sm">
-          <CardHeader className="px-5 pt-5 pb-3">
-            <CardTitle className="text-sm font-semibold text-slate-700 flex items-center gap-2">
-              <Tag className="h-4 w-4 text-slate-400" />
-              Image Tags
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="px-5 pb-5 space-y-4">
+        {/* Tabs */}
+        <div className="flex gap-6 border-b border-slate-200 overflow-x-auto">
+          {TABS.map((t) => (
+            <button
+              key={t}
+              onClick={() => setTab(t)}
+              className={`py-3 text-[13px] font-semibold whitespace-nowrap border-b-2 -mb-px transition-colors ${
+                tab === t
+                  ? "text-blue-600 border-blue-600"
+                  : "text-slate-500 border-transparent hover:text-slate-700"
+              }`}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+
+        {tab === "Overview" && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <Card className="border-0 shadow-sm">
+                <CardHeader className="px-5 pt-5 pb-2">
+                  <CardTitle className="text-sm font-semibold text-slate-700">Remediation progress</CardTitle>
+                  <p className="text-xs text-slate-400">Finding status</p>
+                </CardHeader>
+                <CardContent className="px-5 pb-5">
+                  <FindingsDonut open={open} mitigated={mitigated} />
+                </CardContent>
+              </Card>
+              <Card className="border-0 shadow-sm">
+                <CardHeader className="px-5 pt-5 pb-2">
+                  <CardTitle className="text-sm font-semibold text-slate-700">Active severity</CardTitle>
+                  <p className="text-xs text-slate-400">Open findings</p>
+                </CardHeader>
+                <CardContent className="px-5 pb-5">
+                  <SeverityBars counts={app.totalFindings} />
+                </CardContent>
+              </Card>
+            </div>
+
+            <Card className="border-0 shadow-sm">
+              <CardHeader className="px-5 pt-5 pb-2">
+                <CardTitle className="text-sm font-semibold text-slate-700">Application metadata</CardTitle>
+              </CardHeader>
+              <CardContent className="px-5 pb-5">
+                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3 text-sm">
+                  {[
+                    ["Team", app.team || "—"],
+                    ["Type", app.type],
+                    ["Image tags", String(app.imageTags.length)],
+                    ["Latest tag", app.imageTags[0]?.tag || "—"],
+                    ["Gate", gate === "pass" ? "PASS" : gate === "fail" ? "FAIL" : "Not reviewed"],
+                    ["Last scanned", new Date(app.lastScanned).toLocaleDateString()],
+                  ].map(([k, v]) => (
+                    <div key={k} className="flex items-center justify-between border-b border-slate-50 pb-2">
+                      <dt className="text-slate-500">{k}</dt>
+                      <dd className="font-medium text-slate-700 capitalize">{v}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {tab === "Image Tags" && (
+          <div className="space-y-4">
             {app.imageTags.map((imageTag, idx) => (
-              <div
+              <ImageTagCard
                 key={imageTag.id}
-                className="border border-slate-100 rounded-xl p-4 hover:border-slate-200 transition-colors bg-slate-50/50"
-              >
-                {/* Tag header */}
-                <div className="flex items-start justify-between mb-4">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <Tag className="h-4 w-4 text-blue-500" />
-                        <span className="font-mono font-semibold text-slate-800">
-                          {imageTag.tag}
-                        </span>
-                      </div>
-                      {idx === 0 && (
-                        <Badge className="text-[10px] px-1.5 py-0 bg-blue-600 text-white border-0">
-                          latest
-                        </Badge>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-3 mt-1.5">
-                      {imageTag.digest && (
-                        <span className="flex items-center gap-1 text-xs text-slate-400 font-mono">
-                          <Hash className="h-3 w-3" />
-                          {imageTag.digest.slice(0, 20)}...
-                        </span>
-                      )}
-                      <span className="flex items-center gap-1 text-xs text-slate-400">
-                        <Clock className="h-3 w-3" />
-                        {formatDate(imageTag.createdAt)}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <SeverityCounts
-                      critical={imageTag.totalFindings.critical}
-                      high={imageTag.totalFindings.high}
-                      medium={imageTag.totalFindings.medium}
-                      low={imageTag.totalFindings.low}
-                      info={imageTag.totalFindings.info}
-                    />
-                    <span
-                      className={`text-sm font-bold px-2 py-0.5 rounded-lg ${getRiskBadgeClass(
-                        imageTag.riskScore
-                      )}`}
-                    >
-                      {imageTag.riskScore}
-                    </span>
-                    {/* PDF Export button */}
-                    <DownloadReportButton
-                      appId={app.id}
-                      tagId={imageTag.id}
-                      tagName={imageTag.tag}
-                    />
-                    {/* Delete tag */}
-                    {canManageApps && (
-                      <button
-                        onClick={() => handleDeleteTag(imageTag.id, imageTag.tag)}
-                        className="flex items-center justify-center h-8 w-8 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                        title="Delete this image tag"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-                </div>
+                app={app}
+                imageTag={imageTag}
+                idx={idx}
+                canManageApps={canManageApps}
+                canGate={canGate}
+                onChanged={reload}
+                onDeleteTag={handleDeleteTag}
+              />
+            ))}
+          </div>
+        )}
 
-                {/* Vulnerability gate (pass/fail) */}
-                <GateControl
-                  imageTag={imageTag}
-                  canGate={canGate}
-                  onChanged={reload}
-                />
-
-                {/* Scans table */}
-                <div className="space-y-2">
-                  <p className="text-xs font-medium text-slate-500 flex items-center gap-1.5 mb-2">
-                    <ScanLine className="h-3.5 w-3.5" />
-                    Scan Results
-                  </p>
-                  {imageTag.scans.map((scan) => (
+        {tab === "Scan Results" && (
+          <Card className="border-0 shadow-sm">
+            <CardHeader className="px-5 pt-5 pb-3">
+              <CardTitle className="text-sm font-semibold text-slate-700 flex items-center gap-2">
+                <Boxes className="h-4 w-4 text-slate-400" />
+                All scans
+                <span className="text-xs font-normal text-slate-400">{allScans.length}</span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-0">
+              {allScans.length === 0 ? (
+                <div className="py-10 text-center text-slate-400 text-sm">No scans yet.</div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {allScans.map((scan) => (
                     <Link
                       key={scan.id}
-                      href={`/dashboard/applications/${app.id}/tags/${imageTag.id}/scans/${scan.id}`}
-                      className="flex items-center gap-3 bg-white rounded-lg px-4 py-3 border border-slate-100 hover:border-blue-200 hover:shadow-sm transition-all group"
+                      href={`/dashboard/applications/${app.id}/tags/${scan.tagId}/scans/${scan.id}`}
+                      className="flex items-center gap-3 px-5 py-3 hover:bg-slate-50/70 group"
                     >
-                      <span className="text-lg">
-                        {scannerIcons[scan.scanner] || "🔧"}
-                      </span>
-                      <div className="flex-1">
+                      <span className="text-lg">{scannerIcons[scan.scanner] || "🔧"}</span>
+                      <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium text-slate-700 group-hover:text-blue-600 transition-colors">
-                            {scan.scanner}
-                          </span>
-                          <Badge
-                            variant="outline"
-                            className={`text-[10px] px-1.5 py-0 border ${
-                              scanTypeColor[scan.scanType] ||
-                              "bg-gray-100 text-gray-600"
-                            }`}
-                          >
+                          <span className="text-sm font-medium text-slate-700 group-hover:text-blue-600">{scan.scanner}</span>
+                          <Badge variant="outline" className={`text-[10px] px-1.5 py-0 border ${scanTypeColor[scan.scanType] || "bg-gray-100 text-gray-600"}`}>
                             {scan.scanType}
                           </Badge>
-                          <span className="text-[10px] text-slate-400">
-                            {scan.format}
-                          </span>
+                          <span className="text-[10px] font-mono text-slate-400">{scan.tagName}</span>
                         </div>
-                        <div className="flex items-center gap-2 mt-0.5">
-                          <p className="text-xs text-slate-400">
-                            Scanned {formatDate(scan.scannedAt)}
-                          </p>
-                          {(scan.total ?? 0) > 0 && (
-                            <span
-                              className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700"
-                              title={`${scan.resolved ?? 0} of ${scan.total ?? 0} findings resolved`}
-                            >
-                              <span className="h-1.5 w-8 rounded-full bg-slate-100 overflow-hidden">
-                                <span
-                                  className="block h-full rounded-full bg-emerald-500"
-                                  style={{ width: `${scan.resolvedPct ?? 0}%` }}
-                                />
-                              </span>
-                              {scan.resolvedPct ?? 0}% resolved
-                            </span>
-                          )}
-                        </div>
+                        <p className="text-xs text-slate-400 mt-0.5">Scanned {formatDate(scan.scannedAt)}</p>
                       </div>
                       <SeverityCounts
                         critical={scan.findings.critical}
@@ -495,20 +576,15 @@ export default function ApplicationDetailPage() {
                         low={scan.findings.low}
                         info={scan.findings.info}
                       />
-                      <div className="flex items-center gap-1.5 ml-2">
-                        <ScanStatusIcon status={scan.status} />
-                        <span className="text-xs text-slate-500 capitalize">
-                          {scan.status}
-                        </span>
-                      </div>
-                      <ChevronRight className="h-4 w-4 text-slate-300 group-hover:text-slate-500 ml-1 transition-colors" />
+                      <ScanStatusIcon status={scan.status} />
+                      <ChevronRight className="h-4 w-4 text-slate-300 group-hover:text-slate-500" />
                     </Link>
                   ))}
                 </div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
+              )}
+            </CardContent>
+          </Card>
+        )}
       </div>
       {ConfirmModal}
     </div>

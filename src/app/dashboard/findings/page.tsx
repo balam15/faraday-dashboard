@@ -15,6 +15,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import {
   AlertTriangle,
   CheckCircle2,
   ShieldX,
@@ -244,14 +250,15 @@ export default function FindingsPage() {
   const [severityFilter, setSeverityFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [scannerFilter, setScannerFilter] = useState("all");
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Finding | null>(null);
 
   const { findings: mockFindings, reload } = useFindings();
   const { me } = useMe();
   const canManage = !!me?.permissions.includes("manage_findings");
 
-  function handleStatusChanged() {
+  function handleStatusChanged(status: Finding["status"]) {
     reload();
+    setSelected((s) => (s ? { ...s, status } : s));
   }
 
   const scanners = Array.from(new Set(mockFindings.map((f) => f.scanner)));
@@ -351,63 +358,64 @@ export default function FindingsPage() {
               filtered.map((finding) => {
                 const status = statusConfig[finding.status];
                 const StatusIcon = status.icon;
-                const expanded = expandedId === finding.id;
                 return (
-                  <div key={finding.id} className="border-b border-slate-50">
-                    <button
-                      onClick={() =>
-                        setExpandedId((id) => (id === finding.id ? null : finding.id))
-                      }
-                      aria-expanded={expanded}
-                      className={`w-full text-left flex items-start gap-3 px-5 py-4 hover:bg-slate-50 transition-colors group ${
-                        expanded ? "bg-slate-50" : ""
-                      }`}
-                    >
-                      <StatusIcon className={`h-4 w-4 mt-0.5 flex-shrink-0 ${status.color}`} />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-slate-700 group-hover:text-blue-600 transition-colors">
-                          {finding.title}
-                        </p>
-                        <div className="flex items-center gap-2 mt-1 flex-wrap">
-                          <span className="text-xs text-slate-400">{finding.scanner}</span>
-                          {finding.filePath && (
-                            <span className="flex items-center gap-1 text-xs text-slate-400 font-mono">
-                              <FileCode2 className="h-3 w-3" />
-                              {finding.filePath}
-                              {finding.lineNumber && `:${finding.lineNumber}`}
-                            </span>
-                          )}
-                          {finding.cwe && <span className="text-xs text-slate-400">{finding.cwe}</span>}
-                          {finding.cve && <span className="text-xs text-blue-500">{finding.cve}</span>}
-                        </div>
+                  <button
+                    key={finding.id}
+                    onClick={() => setSelected(finding)}
+                    className="w-full text-left flex items-start gap-3 px-5 py-4 border-b border-slate-50 hover:bg-slate-50 transition-colors group"
+                  >
+                    <StatusIcon className={`h-4 w-4 mt-0.5 flex-shrink-0 ${status.color}`} />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-slate-700 group-hover:text-blue-600 transition-colors">
+                        {finding.title}
+                      </p>
+                      <div className="flex items-center gap-2 mt-1 flex-wrap">
+                        <span className="text-xs text-slate-400">{finding.scanner}</span>
+                        {finding.filePath && (
+                          <span className="flex items-center gap-1 text-xs text-slate-400 font-mono">
+                            <FileCode2 className="h-3 w-3" />
+                            {finding.filePath}
+                            {finding.lineNumber && `:${finding.lineNumber}`}
+                          </span>
+                        )}
+                        {finding.cwe && <span className="text-xs text-slate-400">{finding.cwe}</span>}
+                        {finding.cve && <span className="text-xs text-blue-500">{finding.cve}</span>}
                       </div>
-                      <div className="flex items-center gap-2 flex-shrink-0">
-                        <SeverityBadge severity={finding.severity} />
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${status.badge}`}>
-                          {status.label}
-                        </span>
-                        <ChevronRight
-                          className={`h-3.5 w-3.5 text-slate-300 group-hover:text-slate-500 transition-transform ${
-                            expanded ? "rotate-90" : ""
-                          }`}
-                        />
-                      </div>
-                    </button>
-                    {expanded && (
-                      <div className="px-5 pb-4 pt-1 bg-slate-50/60">
-                        <FindingDetailBody
-                          finding={finding}
-                          canManage={canManage}
-                          onChanged={handleStatusChanged}
-                        />
-                      </div>
-                    )}
-                  </div>
+                    </div>
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      <SeverityBadge severity={finding.severity} />
+                      <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${status.badge}`}>
+                        {status.label}
+                      </span>
+                      <ChevronRight className="h-3.5 w-3.5 text-slate-300 group-hover:text-slate-500" />
+                    </div>
+                  </button>
                 );
               })
             )}
           </CardContent>
         </Card>
+
+        <Sheet open={!!selected} onOpenChange={(o) => !o && setSelected(null)}>
+          <SheetContent side="right" className="w-full sm:max-w-lg overflow-y-auto">
+            {selected && (
+              <>
+                <SheetHeader>
+                  <SheetTitle className="text-base leading-snug pr-6">
+                    {selected.title}
+                  </SheetTitle>
+                </SheetHeader>
+                <div className="px-4 pb-6">
+                  <FindingDetailBody
+                    finding={selected}
+                    canManage={canManage}
+                    onChanged={handleStatusChanged}
+                  />
+                </div>
+              </>
+            )}
+          </SheetContent>
+        </Sheet>
       </div>
     </div>
   );
