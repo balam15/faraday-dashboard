@@ -1,4 +1,5 @@
 import type { Finding } from './mock-data';
+import { formatWib } from './timezone';
 
 export function findingsHref(filters: Record<string, string | undefined> = {}) {
   const q = new URLSearchParams();
@@ -11,13 +12,11 @@ export function scanHref(f: Finding) {
 }
 // Do not equate scanner name or rule severity with confirmed CVE risk.
 export function findingCategory(f: Finding): string {
-  if (f.cve || f.cwe || /^(image scan|sca|dast|secrets)$/i.test(f.scanType)) return 'Security';
-  if (/checkstyle|hadolint|\bpmd\b/i.test(f.scanner)) return 'Code Quality (review)';
-  return 'Unclassified';
+  return f.category || 'Review required';
 }
 export function exportFindings(fs: Finding[]) {
-  const quote=(v: unknown)=>{ let s=String(v??''); if (/^[\s]*[=+\-@\t\r]/.test(s)) s="'"+s; return '"'+s.replaceAll('"','""')+'"'; };
-  const rows=[['ID','Application','Tag','Scanner','Severity','Status','CVE','CWE','Title','Found at'],...fs.map(f=>[f.id,f.applicationName,f.tag,f.scanner,f.severity,f.status,f.cve,f.cwe,f.title,f.foundAt])];
+  const quote=(v: unknown)=>{ let s=String(v??''); if (/^[\s]*[=+\-@\t\r]/.test(s)) s="'"+s; return '"'+s.replace(/"/g,'""')+'"'; };
+  const rows=[['ID','Application','Tag','Scanner','Category','Rule ID','Severity','Status','CVE','CWE','Title','Found at (UTC ISO)','Found at (WIB)'],...fs.map(f=>[f.id,f.applicationName,f.tag,f.scanner,findingCategory(f),f.ruleId,f.severity,f.status,f.cve,f.cwe,f.title,f.foundAt,formatWib(f.foundAt)])];
   const url=URL.createObjectURL(new Blob([rows.map(r=>r.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
   const a=document.createElement('a'); a.href=url; a.download='vulnera-findings.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
 }

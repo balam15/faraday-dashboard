@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from models import Application, ImageTag, Scan, Finding, ScanSnapshot
 from parsers.base import ParseResult
+from classification import classify
 
 # Statuses set by a human that must survive a re-scan.
 _TRIAGED = {"mitigated", "false_positive", "accepted"}
@@ -154,9 +155,24 @@ def persist_scan(
 ) -> Scan:
     scanner = scanner_override or result.scanner
     scan_type = scan_type_override or result.scan_type
+    is_gitleaks = result.scanner == "Gitleaks" and result.scan_type == "Secrets"
 
+    proof = result.verified_source_scan
+    if proof and (not is_gitleaks or scanner != 'Gitleaks' or scan_type != 'Secrets'
+                  or (proof['app_name'], proof['tag'], proof['build_id']) != (app_name, tag, build_id)):
+        raise ValueError('Verified scan scope does not match import')
     app = get_or_create_application(db, app_name, team=team, app_type=app_type)
     image_tag = get_or_create_tag(db, app, tag, digest)
+
+    if proof:
+        # Serialize verified imports on an existing tag in PostgreSQL.
+        db.query(ImageTag).filter(ImageTag.id == image_tag.id).with_for_update().one()
+        previous = (db.query(Scan).filter(Scan.image_tag_id == image_tag.id,
+                    Scan.scanner == scanner, Scan.scan_type == scan_type)
+                    .order_by(Scan.scanned_at.desc()).first())
+        if previous and previous.scanned_at and proof['started_at'] <= previous.scanned_at:
+            raise ValueError('Out-of-order or replayed Gitleaks report')
+        scanned_at = proof['finished_at']
 
     # Snapshot the previous run of this scanner on this tag BEFORE deleting it,
     # so we can (a) carry over human triage and (b) auto-remediate findings that
@@ -181,6 +197,8 @@ def persist_scan(
             "impact": f.impact, "steps_to_reproduce": f.steps_to_reproduce,
             "severity_justification": f.severity_justification,
             "status": f.status, "found_at": f.found_at,
+            "category": f.category, "rule_id": f.rule_id,
+            "status_by": f.status_by, "status_at": f.status_at,
         }
     is_reimport = len(prior_findings) > 0
 
@@ -218,8 +236,12 @@ def persist_scan(
         # Carry a human triage decision (mitigated/accepted/false_positive) over.
         prev = prior.get(h)
         status = prev["status"] if prev and prev["status"] in _TRIAGED else "open"
+        if status == "mitigated":
+            status = "open"
         db.add(Finding(
             scan_id=scan.id,
+            category=pf.category or classify(scanner, scan_type, pf.rule_id, security_signal=bool(pf.cwe or pf.cve)),
+            rule_id=pf.rule_id[:512] if pf.rule_id else None,
             title=pf.title,
             severity=pf.severity,
             scanner=scanner,
@@ -235,7 +257,9 @@ def persist_scan(
             steps_to_reproduce=pf.steps_to_reproduce,
             severity_justification=pf.severity_justification,
             status=status,
-            found_at=now,
+            status_by=prev["status_by"] if prev and prev["status"] == status else None,
+            status_at=prev["status_at"] if prev and prev["status"] == status else None,
+            found_at=(prev["found_at"] or now) if prev else now,
             dedup_hash=h,
         ))
 
@@ -245,9 +269,13 @@ def persist_scan(
         for h, prev in prior.items():
             if h in seen:
                 continue
-            status = prev["status"] if prev["status"] in ("false_positive", "accepted") else "mitigated"
+            preserve = (not result.reconcile_missing or (is_gitleaks and not proof)
+                        or prev["status"] in ("false_positive", "accepted"))
+            status = prev["status"] if preserve else "mitigated"
+            actor = "system:gitleaks-source-rescan" if is_gitleaks else "system:rescan"
             db.add(Finding(
                 scan_id=scan.id,
+                category=prev["category"], rule_id=prev["rule_id"],
                 title=prev["title"],
                 severity=prev["severity"],
                 scanner=scanner,
@@ -263,6 +291,8 @@ def persist_scan(
                 steps_to_reproduce=prev["steps_to_reproduce"],
                 severity_justification=prev["severity_justification"],
                 status=status,
+                status_by=prev["status_by"] if prev["status"] == status else actor,
+                status_at=prev["status_at"] if prev["status"] == status else datetime.utcnow(),
                 found_at=prev["found_at"] or now,
                 dedup_hash=h,
             ))

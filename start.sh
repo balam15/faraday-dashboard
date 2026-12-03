@@ -6,7 +6,7 @@
 #
 # Env overrides:
 #   PORT              host port to publish       (default 3000)
-#   POSTGRES_PASSWORD database password          (default faraday)
+#   POSTGRES_PASSWORD database password          (required for PostgreSQL)
 #   COOKIE_SECURE     true when serving over HTTPS/tunnel (default false)
 #   USE_SQLITE=1      run a single container with bundled SQLite (no Postgres)
 set -eu
@@ -14,7 +14,11 @@ set -eu
 IMAGE="${IMAGE:-faraday}"
 NET="faraday-net"
 PORT="${PORT:-3000}"
-PG_PASSWORD="${POSTGRES_PASSWORD:-faraday}"
+PG_PASSWORD="${POSTGRES_PASSWORD:-}"
+if [ "${USE_SQLITE:-0}" != "1" ] && [ -z "$PG_PASSWORD" ]; then
+  echo "Set POSTGRES_PASSWORD before starting PostgreSQL." >&2
+  exit 1
+fi
 COOKIE_SECURE="${COOKIE_SECURE:-false}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 

@@ -4,7 +4,8 @@ from __future__ import annotations
 import html
 import re
 from typing import List, Optional
-from xml.etree import ElementTree as ET
+from defusedxml import ElementTree as ET
+from typing import Any
 
 from .base import ParsedFinding, ParseResult, normalize_cwe
 
@@ -21,7 +22,7 @@ _TAG_RE = re.compile(r"<[^>]+>")
 _URL_RE = re.compile(r"https?://[^\s<>\"')]+")
 
 
-def _text(el: Optional[ET.Element], tag: str) -> str:
+def _text(el: Optional[Any], tag: str) -> str:
     if el is None:
         return ""
     child = el.find(tag)
@@ -35,7 +36,7 @@ def _strip_html(raw: str) -> str:
 
 
 def parse(content: bytes) -> ParseResult:
-    root = ET.fromstring(content)
+    root = ET.fromstring(content, forbid_dtd=True)
     findings: List[ParsedFinding] = []
 
     # Alerts live under each <site>/<alerts>/<alertitem>.

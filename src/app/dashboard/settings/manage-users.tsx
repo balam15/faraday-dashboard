@@ -1,5 +1,6 @@
 "use client";
 
+import { formatWibDate } from "@/lib/timezone";
 import { useEffect, useMemo, useState } from "react";
 import {
   useUsers,
@@ -12,6 +13,7 @@ import {
   setUserApps,
   deleteUser,
 } from "@/lib/api";
+import { accessOptions, accessLabel } from "@/lib/project-scope";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   Select,
@@ -90,7 +92,8 @@ function AppAccessSelector({
   ];
   return (
     <div className="space-y-1.5">
-      <Label className="text-sm font-medium text-slate-600">App access</Label>
+      <Label className="text-sm font-medium text-slate-600">Project / application access</Label>
+      <p className="text-xs text-slate-500">{"Project grants include future services. The Admin role always has unrestricted access."}</p>
       <div className="flex gap-1 bg-slate-100 p-1 rounded-lg w-fit">
         {modes.map((m) => (
           <button
@@ -110,7 +113,7 @@ function AppAccessSelector({
           {availableApps.length === 0 && (
             <span className="text-xs text-slate-400">No applications yet.</span>
           )}
-          {availableApps.map((app) => {
+          {[...new Set([...availableApps,...apps])].map((app) => {
             const on = apps.includes(app);
             return (
               <button
@@ -123,7 +126,7 @@ function AppAccessSelector({
                     : "bg-white text-slate-600 border-slate-200 hover:border-blue-300"
                 }`}
               >
-                {app}
+                {accessLabel(app)}
               </button>
             );
           })}
@@ -133,7 +136,7 @@ function AppAccessSelector({
         <p className="text-xs text-slate-400">User won&apos;t see any application until granted.</p>
       )}
       {mode === "all" && (
-        <p className="text-xs text-slate-400">User can see every application.</p>
+        <p className="text-xs text-slate-400">User can see every application. Admin always has unrestricted access.</p>
       )}
     </div>
   );
@@ -144,16 +147,17 @@ export function ManageUsersSection() {
   const { applications } = useApplications();
   const { roles: apiRoles } = useRoles();
   const { configured: ldapConfigured, users: dirUsers, loading: dirLoading } = useDirectoryUsers();
-  const { confirm, ConfirmModal } = useConfirm();
+  const { confirm: askConfirmation, ConfirmModal } = useConfirm();
 
   // Which set of accounts to show: local (managed here) or the live directory.
+  const [userQuery,setUserQuery]=useState("");
   const [source, setSource] = useState<"local" | "directory">("local");
 
   const roleOptions = useMemo(
     () => apiRoles.map((r) => ({ value: r.name, label: toDisplayRole(r.name) })),
     [apiRoles],
   );
-  const availableApps = useMemo(() => applications.map((a) => a.name), [applications]);
+  const availableApps = useMemo(() => accessOptions(applications.map((a) => a.name)), [applications]);
 
   const rows: UserRow[] = useMemo(
     () =>
@@ -165,7 +169,7 @@ export function ManageUsersSection() {
         role: toDisplayRole(u.role),
         authType: u.auth_type,
         allowedApps: u.allowed_apps,
-        lastLogin: u.last_login || u.created_at,
+        lastLogin: u.last_login || "",
         status: u.is_active ? "active" : "inactive",
       })),
     [users],
@@ -251,7 +255,7 @@ export function ManageUsersSection() {
 
   async function handleDeleteUser(userId: string) {
     const name = manageUser?.name ?? "this user";
-    const ok = await confirm({
+    const ok = await askConfirmation({
       title: "Delete user?",
       message: `"${name}" will be permanently removed. This cannot be undone.`,
       confirmLabel: "Delete user",
@@ -271,7 +275,7 @@ export function ManageUsersSection() {
 
   return (
     <>
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap gap-3 items-center justify-between mb-4">
         <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
           <button
             onClick={() => setSource("local")}
@@ -290,6 +294,7 @@ export function ManageUsersSection() {
             Directory (LDAP){ldapConfigured ? ` (${dirUsers.length})` : ""}
           </button>
         </div>
+        <Input aria-label="Search accounts" placeholder="Search name, username or email" value={userQuery} onChange={e=>setUserQuery(e.target.value)} className="max-w-xs bg-white"/>
         {source === "local" && (
           <button
             onClick={() => setAddUserOpen(true)}
@@ -307,63 +312,7 @@ export function ManageUsersSection() {
           {rows.length === 0 && (
             <p className="px-5 py-8 text-center text-sm text-slate-400">No users yet.</p>
           )}
-          {rows.map((user, idx) => (
-            <div
-              key={user.id}
-              className={`flex items-center gap-4 px-5 py-4 ${
-                idx < rows.length - 1 ? "border-b border-slate-50" : ""
-              } hover:bg-slate-50 transition-colors`}
-            >
-              <div className="h-9 w-9 rounded-full bg-blue-100 flex items-center justify-center flex-shrink-0">
-                <span className="text-xs font-bold text-blue-700">
-                  {user.name.split(" ").map((n) => n[0]).join("").slice(0, 2)}
-                </span>
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-slate-800">{user.name}</p>
-                <p className="text-xs text-slate-400">
-                  {user.username}{user.email ? ` · ${user.email}` : ""}
-                </p>
-              </div>
-              <div className="flex items-center gap-3 flex-shrink-0">
-                <span
-                  className={`text-[10px] px-2 py-0.5 rounded-full font-medium border ${
-                    user.authType === "ldap"
-                      ? "bg-indigo-50 text-indigo-700 border-indigo-200"
-                      : "bg-slate-50 text-slate-600 border-slate-200"
-                  }`}
-                  title={user.authType === "ldap" ? "Active Directory user" : "Local account"}
-                >
-                  {user.authType === "ldap" ? "LDAP" : "Local"}
-                </span>
-                <Badge
-                  variant="outline"
-                  className={`text-xs border ${roleColors[user.role] || "bg-gray-100 text-gray-600"}`}
-                >
-                  {user.role}
-                </Badge>
-                <span
-                  className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
-                    user.status === "active"
-                      ? "bg-green-100 text-green-700"
-                      : "bg-slate-100 text-slate-500"
-                  }`}
-                >
-                  {user.status}
-                </span>
-                <span className="text-xs text-slate-400">
-                  {new Date(user.lastLogin).toLocaleDateString()}
-                </span>
-                <button
-                  onClick={() => setManageUser(user)}
-                  className="p-1.5 hover:bg-slate-100 rounded-lg transition-colors"
-                  title="Manage user"
-                >
-                  <Pencil className="h-3.5 w-3.5 text-slate-400" />
-                </button>
-              </div>
-            </div>
-          ))}
+          <div className="overflow-x-auto"><table className="v31-table"><thead><tr>{['Account','Username / email','Source','Role','Status','Last login','Access','Action'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.filter(u=>[u.name,u.username,u.email].join(' ').toLowerCase().includes(userQuery.toLowerCase())).map(user=><tr key={user.id}><td className="font-medium">{user.name}</td><td>{user.username}<div className="text-xs text-muted-foreground">{user.email||'—'}</div></td><td>{user.authType==='ldap'?'LDAP':'Local'}</td><td><Badge variant="outline" className={roleColors[user.role]||''}>{user.role}</Badge></td><td className={user.status==='active'?'text-emerald-700':'text-slate-500'}>{user.status}</td><td>{user.lastLogin?formatWibDate(user.lastLogin):'Never'}</td><td>{user.allowedApps===null?'All applications':user.allowedApps.length?user.allowedApps.map(accessLabel).join(', '):'No access'}</td><td><button className="v3-filter !min-w-0" onClick={()=>setManageUser(user)}>Manage</button></td></tr>)}</tbody></table></div>
         </CardContent>
       </Card>
       ) : (
@@ -388,44 +337,7 @@ export function ManageUsersSection() {
                 No matching directory users. Check the User Search Filter in LDAP settings.
               </p>
             ) : (
-              dirUsers.map((u, idx) => (
-                <div
-                  key={u.dn || u.username}
-                  className={`flex items-center gap-4 px-5 py-4 ${
-                    idx < dirUsers.length - 1 ? "border-b border-slate-50" : ""
-                  } hover:bg-slate-50 transition-colors`}
-                >
-                  <div className="h-9 w-9 rounded-full bg-indigo-100 flex items-center justify-center flex-shrink-0">
-                    <span className="text-xs font-bold text-indigo-700">
-                      {(u.display_name || u.username).split(" ").map((n) => n[0]).join("").slice(0, 2)}
-                    </span>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-slate-800">
-                      {u.display_name || u.username}
-                    </p>
-                    <p className="text-xs text-slate-400">
-                      {u.username}
-                      {u.email ? ` · ${u.email}` : ""}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3 flex-shrink-0">
-                    <span className="text-[10px] px-2 py-0.5 rounded-full font-medium border bg-indigo-50 text-indigo-700 border-indigo-200">
-                      LDAP
-                    </span>
-                    <Badge
-                      variant="outline"
-                      className={`text-xs border ${roleColors[toDisplayRole(u.resolved_role)] || "bg-gray-100 text-gray-600"}`}
-                      title="Role resolved from the user's AD group memberships"
-                    >
-                      {toDisplayRole(u.resolved_role)}
-                    </Badge>
-                    <span className="text-xs text-slate-400">
-                      {u.groups_count} group{u.groups_count !== 1 ? "s" : ""}
-                    </span>
-                  </div>
-                </div>
-              ))
+              <div className="overflow-x-auto"><table className="v31-table"><thead><tr>{['Directory account','Username / email','Source','Resolved role','AD groups'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{dirUsers.filter(u=>[u.display_name,u.username,u.email].join(' ').toLowerCase().includes(userQuery.toLowerCase())).map(u=><tr key={u.dn||u.username}><td className="font-medium">{u.display_name||u.username}</td><td>{u.username}<div className="text-xs text-muted-foreground">{u.email||'—'}</div></td><td>LDAP</td><td><Badge variant="outline" className={roleColors[toDisplayRole(u.resolved_role)]||''}>{toDisplayRole(u.resolved_role)}</Badge></td><td>{u.groups_count}</td></tr>)}</tbody></table></div>
             )}
           </CardContent>
         </Card>

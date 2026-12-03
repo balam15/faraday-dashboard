@@ -1,5 +1,8 @@
 "use client";
 
+import { useState } from "react";
+import { FindingScope,matchesScope } from "@/components/finding-scope";
+import { findingsHref } from "@/lib/finding-navigation";
 import { useFindings } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,10 +11,12 @@ import { FindingsTable } from "@/components/findings-table";
 import { FileWarning, ShieldOff } from "lucide-react";
 
 export default function RiskAcceptancePage() {
-  const { findings } = useFindings();
+  const { findings,loading,error } = useFindings();
+  const [filters,setFilters]=useState<Record<string,string>>({});
+  const scoped=findings.filter(f=>matchesScope(f,filters));
 
-  const accepted = findings.filter((f) => f.status === "accepted");
-  const falsePositive = findings.filter((f) => f.status === "false_positive");
+  const accepted = scoped.filter((f) => f.status === "accepted");
+  const falsePositive = scoped.filter((f) => f.status === "false_positive");
 
   return (
     <div>
@@ -19,14 +24,14 @@ export default function RiskAcceptancePage() {
         title="Risk Acceptance"
         subtitle="Review accepted risks and false positives"
       />
-      <div className="p-6 space-y-6">
+      <div className="v3-wrap p-6 space-y-4"><FindingScope findings={findings} filters={filters} onChange={setFilters}/>{error&&<p className="v3-error">{error}</p>}{loading&&<p className="text-sm">Loading findings…</p>}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <StatCard label="Accepted risks" value={accepted.length} note="Recorded acceptance" href="/dashboard/findings?status=accepted" accent="blue" icon={FileWarning} />
-          <StatCard label="False positives" value={falsePositive.length} note="Recorded false positive" href="/dashboard/findings?status=false_positive" accent="slate" icon={ShieldOff} />
+          <StatCard label="Accepted risks" value={accepted.length} note="Recorded acceptance" href={findingsHref({...filters,status:"accepted"})} accent="blue" icon={FileWarning} />
+          <StatCard label="False positives" value={falsePositive.length} note="Recorded false positive" href={findingsHref({...filters,status:"false_positive"})} accent="slate" icon={ShieldOff} />
         </div>
 
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
-          To accept a risk, open a finding on the Findings page and set its status to
+          Submitted by is the authenticated user who recorded the current disposition; older records may not have an actor. To accept a risk, open a finding on the Findings page and set its status to
           <span className="font-semibold"> Accepted</span>. Only Security Engineers and
           Admins can change finding status.
         </div>
@@ -43,7 +48,7 @@ export default function RiskAcceptancePage() {
           <CardContent className="p-0">
             <FindingsTable
               findings={accepted}
-              showAge={false}
+              showAge={false} showActor
               emptyText="No risks have been accepted yet."
             />
           </CardContent>

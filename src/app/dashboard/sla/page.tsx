@@ -6,9 +6,9 @@ import { useFindings } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatCard } from "@/components/ui/stat-card";
-import { Toolbar } from "@/components/ui/toolbar";
+import { FindingScope,matchesScope } from "@/components/finding-scope";
 import { FindingsTable } from "@/components/findings-table";
-import { isActive, slaStatus, ageDays, byPriority, SLA_DAYS } from "@/lib/finding-utils";
+import { isActive, isSecurityScope, slaStatus, ageDays, byPriority, SLA_DAYS } from "@/lib/finding-utils";
 import { CheckCircle2, Clock, AlertTriangle } from "lucide-react";
 
 const AGE_BUCKETS: [number, number, string][] = [
@@ -20,11 +20,12 @@ const AGE_BUCKETS: [number, number, string][] = [
 ];
 
 export default function SlaPage() {
-  const { findings } = useFindings();
+  const { findings,loading,error } = useFindings();
   const [filters, setFilters] = useState<Record<string, string>>({ severity: "all" });
   const open = findings
     .filter(isActive)
-    .filter((f) => filters.severity === "all" || f.severity === filters.severity);
+    .filter(isSecurityScope)
+    .filter((f) => matchesScope(f,filters));
 
   const within = open.filter((f) => slaStatus(f) === "Within SLA").length;
   const dueSoon = open.filter((f) => slaStatus(f) === "Due soon").length;
@@ -46,19 +47,11 @@ export default function SlaPage() {
         subtitle="Monitor due and overdue vulnerabilities"
       />
       <div className="p-6 space-y-6">
-        <Toolbar
-          filters={[
-            { key: "severity", label: "severities", options: ["critical", "high", "medium", "low", "info"] },
-          ]}
-          values={filters}
-          onChange={(k, v) => setFilters((f) => ({ ...f, [k]: v }))}
-          onReset={() => setFilters({ severity: "all" })}
-          note="Open findings only"
-        />
+        <FindingScope findings={findings} filters={filters} onChange={setFilters}/>{error&&<p className="v3-error">{error}</p>}{loading&&<p className="text-sm">Loading findings…</p>}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <StatCard label="Within SLA" value={within} note="On track" href={findingsHref({status:"open",severity:filters.severity,sla:"Within SLA"})} accent="green" icon={CheckCircle2} />
-          <StatCard label="Due soon" value={dueSoon} note="Within 3 days of deadline" href={findingsHref({status:"open",severity:filters.severity,sla:"Due soon"})} accent="orange" icon={Clock} />
-          <StatCard label="Overdue" value={overdue.length} note="Past remediation window" href={findingsHref({status:"open",severity:filters.severity,sla:"Overdue"})} accent="red" icon={AlertTriangle} />
+          <StatCard label="Within SLA" value={within} note="On track" href={findingsHref({...filters,category:"Security scope",status:"open",sla:"Within SLA"})} accent="green" icon={CheckCircle2} />
+          <StatCard label="Due soon" value={dueSoon} note="Within 3 days of deadline" href={findingsHref({...filters,category:"Security scope",status:"open",sla:"Due soon"})} accent="orange" icon={Clock} />
+          <StatCard label="Overdue" value={overdue.length} note="Past remediation window" href={findingsHref({...filters,category:"Security scope",status:"open",sla:"Overdue"})} accent="red" icon={AlertTriangle} />
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

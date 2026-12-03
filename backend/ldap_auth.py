@@ -2,11 +2,14 @@ from typing import Optional, Tuple
 from ldap3 import Server, Connection, ALL, SUBTREE, Tls
 from ldap3.core.exceptions import LDAPException
 from ldap3.utils.conv import escape_filter_chars
+import logging
 import re
 import ssl
 
 from models import LdapConfig, LdapGroupMapping
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 
 def get_ldap_config(db: Session) -> Optional[LdapConfig]:
@@ -21,10 +24,8 @@ def build_tls(db: Session, cfg: LdapConfig) -> Optional[Tls]:
     trust anchors so LDAPS to an internal AD with a private CA works without
     disabling verification.
     """
-    if not cfg.use_ssl:
-        return None
-    if not cfg.tls_verify:
-        return Tls(validate=ssl.CERT_NONE)
+    if not cfg.use_ssl or not cfg.tls_verify:
+        raise ValueError("LDAP requires LDAPS and certificate verification. Import the trusted CA first.")
 
     from models import Certificate  # local import to avoid a cycle
     pems = [
@@ -56,7 +57,7 @@ def _build_login_search_filter(cfg: LdapConfig, safe_username: str) -> str:
         # No placeholder → restriction-only filter; require the username too.
         search_filter = f"(&{raw}({attr}={safe_username}))"
     if not search_filter.startswith("("):
-        search_filter = f"({attr}={safe_username})"
+        raise ValueError("Invalid LDAP login filter")
     return search_filter
 
 
@@ -94,8 +95,8 @@ def verify_user_mapping(username: str, db: Session, cfg: Optional[LdapConfig] = 
 
     try:
         tls = build_tls(db, cfg)
-        server = Server(cfg.host, port=cfg.port, use_ssl=cfg.use_ssl, tls=tls, get_info=ALL)
-        conn = Connection(server, user=cfg.bind_dn, password=cfg.bind_password, auto_bind=True)
+        server = Server(cfg.host, port=cfg.port, use_ssl=cfg.use_ssl, tls=tls, get_info=ALL, connect_timeout=10)
+        conn = Connection(server, user=cfg.bind_dn, password=cfg.bind_password, auto_bind=True, auto_referrals=False, receive_timeout=15)
     except LDAPException as e:
         raise ValueError(f"Could not bind with the service account: {e}") from e
     except Exception as e:  # TLS / DNS / socket errors
@@ -132,7 +133,7 @@ def verify_user_mapping(username: str, db: Session, cfg: Optional[LdapConfig] = 
             if entry.memberOf:
                 groups = [str(g) for g in entry.memberOf]
         except Exception:
-            pass
+            logger.warning("LDAP metadata or connection cleanup failed")
 
         role, apps = resolve_role_from_groups(groups, db)
         return {
@@ -148,7 +149,7 @@ def verify_user_mapping(username: str, db: Session, cfg: Optional[LdapConfig] = 
         try:
             conn.unbind()
         except Exception:
-            pass
+            logger.warning("LDAP metadata or connection cleanup failed")
 
 
 def ldap_authenticate(
@@ -162,9 +163,11 @@ def ldap_authenticate(
     user_info contains: username, email, display_name, groups (list of DNs)
     """
     cfg = get_ldap_config(db)
-    if not cfg or not cfg.host:
+    if not username.strip() or not password or not cfg or not cfg.host:
         return False, None
 
+    bind_conn = None
+    user_conn = None
     try:
         # TLS setup (uses any imported CA certs when verification is on)
         tls = build_tls(db, cfg)
@@ -175,6 +178,7 @@ def ldap_authenticate(
             use_ssl=cfg.use_ssl,
             tls=tls,
             get_info=ALL,
+            connect_timeout=10,
         )
 
         # Bind with service account to search for the user
@@ -183,6 +187,8 @@ def ldap_authenticate(
             user=cfg.bind_dn,
             password=cfg.bind_password,
             auto_bind=True,
+            auto_referrals=False,
+            receive_timeout=15,
         )
 
         # Build search filter. Escape the username so it can't inject LDAP
@@ -207,13 +213,11 @@ def ldap_authenticate(
             ],
         )
 
-        if not bind_conn.entries:
-            bind_conn.unbind()
+        if len(bind_conn.entries) != 1:
             return False, None
 
         user_entry = bind_conn.entries[0]
         user_dn = user_entry.entry_dn
-        bind_conn.unbind()
 
         # Now try to bind as the user to verify password
         user_conn = Connection(
@@ -221,8 +225,9 @@ def ldap_authenticate(
             user=user_dn,
             password=password,
             auto_bind=True,
+            auto_referrals=False,
+            receive_timeout=15,
         )
-        user_conn.unbind()
 
         # Extract attributes safely
         def get_attr(entry, attr: str) -> str:
@@ -238,7 +243,7 @@ def ldap_authenticate(
             if member_of:
                 groups = [str(g) for g in member_of]
         except Exception:
-            pass
+            logger.warning("LDAP metadata or connection cleanup failed")
 
         user_info = {
             "username": get_attr(user_entry, cfg.username_attr) or username,
@@ -248,10 +253,19 @@ def ldap_authenticate(
         }
         return True, user_info
 
-    except LDAPException:
+    except (LDAPException, ValueError):
+        logger.warning("LDAP authentication or configuration failed")
         return False, None
     except Exception:
+        logger.warning("Unexpected LDAP authentication failure")
         return False, None
+    finally:
+        for connection in (user_conn, bind_conn):
+            if connection is not None:
+                try:
+                    connection.unbind()
+                except (LDAPException, OSError):
+                    logger.warning("LDAP connection cleanup failed")
 
 
 def resolve_role_from_groups(groups: list[str], db: Session) -> Tuple[str, Optional[list]]:
@@ -316,8 +330,8 @@ def _connect(db: Session, cfg: LdapConfig) -> Connection:
         raise ValueError("Base DN is empty. Set it (e.g. DC=example,DC=com) so the directory can be searched.")
     try:
         tls = build_tls(db, cfg)
-        server = Server(cfg.host, port=cfg.port, use_ssl=cfg.use_ssl, tls=tls, get_info=ALL)
-        return Connection(server, user=cfg.bind_dn, password=cfg.bind_password, auto_bind=True)
+        server = Server(cfg.host, port=cfg.port, use_ssl=cfg.use_ssl, tls=tls, get_info=ALL, connect_timeout=10)
+        return Connection(server, user=cfg.bind_dn, password=cfg.bind_password, auto_bind=True, auto_referrals=False, receive_timeout=15)
     except LDAPException as e:
         raise ValueError(f"Could not bind with the service account: {e}") from e
     except Exception as e:
@@ -337,7 +351,7 @@ def _entry_groups(entry) -> list[str]:
         if entry.memberOf:
             return [str(g) for g in entry.memberOf]
     except Exception:
-        pass
+        logger.warning("LDAP metadata or connection cleanup failed")
     return []
 
 
@@ -388,7 +402,7 @@ def list_directory_users(db: Session, limit: int = 200, cfg: Optional[LdapConfig
         try:
             conn.unbind()
         except Exception:
-            pass
+            logger.warning("LDAP metadata or connection cleanup failed")
 
 
 def list_directory_groups(db: Session, limit: int = 200) -> list[dict]:
@@ -440,7 +454,7 @@ def list_directory_groups(db: Session, limit: int = 200) -> list[dict]:
         try:
             conn.unbind()
         except Exception:
-            pass
+            logger.warning("LDAP metadata or connection cleanup failed")
 
 
 def list_group_members(db: Session, group_dn: str, limit: int = 200) -> list[dict]:
@@ -468,4 +482,4 @@ def list_group_members(db: Session, group_dn: str, limit: int = 200) -> list[dic
         try:
             conn.unbind()
         except Exception:
-            pass
+            logger.warning("LDAP metadata or connection cleanup failed")

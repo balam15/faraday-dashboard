@@ -1,66 +1,20 @@
 "use client";
-
-import { useApplications } from "@/lib/api";
-import { Header } from "@/components/layout/header";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { FileText, Download } from "lucide-react";
-
-export default function ReportsPage() {
-  const { applications } = useApplications();
-
-  return (
-    <div>
-      <Header
-        title="Reports"
-        subtitle="Download PDF vulnerability reports per image tag"
-      />
-      <div className="p-6 space-y-4">
-        {applications.length === 0 && (
-          <div className="py-12 text-center text-slate-400 text-sm">
-            No applications yet.
-          </div>
-        )}
-
-        {applications.map((app) => (
-          <Card key={app.id} className="border-0 shadow-sm">
-            <CardHeader className="px-5 pt-5 pb-3 flex-row items-center justify-between space-y-0">
-              <CardTitle className="text-sm font-semibold text-slate-700 flex items-center gap-2">
-                <FileText className="h-4 w-4 text-slate-400" />
-                {app.name}
-              </CardTitle>
-              <span className="text-xs text-slate-400">
-                {app.imageTags.length} tag{app.imageTags.length === 1 ? "" : "s"}
-              </span>
-            </CardHeader>
-            <CardContent className="px-5 pb-5">
-              {app.imageTags.length === 0 ? (
-                <p className="text-xs text-slate-400">No image tags scanned yet.</p>
-              ) : (
-                <div className="divide-y divide-slate-100">
-                  {app.imageTags.map((tag) => (
-                    <div key={tag.id} className="flex items-center justify-between py-2.5">
-                      <div className="min-w-0">
-                        <p className="text-[13px] font-mono text-slate-700">{tag.tag}</p>
-                        <p className="text-xs text-slate-400">
-                          Risk {tag.riskScore} ·{" "}
-                          {tag.totalFindings.critical + tag.totalFindings.high} critical/high
-                        </p>
-                      </div>
-                      <a
-                        href={`/api/report/${app.id}/${tag.id}`}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-50 text-blue-700 hover:bg-blue-100 transition-colors"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        PDF
-                      </a>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-    </div>
-  );
-}
+import { formatWibDate } from "@/lib/timezone";
+import { useState } from 'react';
+import Link from 'next/link';
+import { useApplications } from '@/lib/api';
+import { Header } from '@/components/layout/header';
+import { Toolbar } from '@/components/ui/toolbar';
+import { projectOf,serviceOf } from '@/lib/project-scope';
+import { Download,FileText } from 'lucide-react';
+export default function ReportsPage(){const {applications,loading,error}=useApplications();const [filters,setFilters]=useState<Record<string,string>>({});const [pending,setPending]=useState<string|null>(null);const [reportError,setReportError]=useState('');
+ async function downloadReport(appId:string,tagId:string,mode:'summary'|'technical'|'json'){
+  const key=`${tagId}:${mode}`;setPending(key);setReportError('');
+  try{const endpoint=mode==='json'?`/api/tags/${encodeURIComponent(tagId)}/remediation-export`:`/api/report/${encodeURIComponent(appId)}/${encodeURIComponent(tagId)}?mode=${mode}`;
+   const res=await fetch(endpoint,{cache:'no-store'});
+   const expectedType=mode==='json'?'application/json':'application/pdf';
+   if(!res.ok||!res.headers.get('content-type')?.includes(expectedType)){let message=`Report generation failed (HTTP ${res.status}).`;try{const data=await res.json();message+=data.requestId?` Request ID: ${data.requestId}`:'';}catch{}throw new Error(message);}
+   const blob=await res.blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=res.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1]||`vulnera-${tagId}-${mode}.${mode==='json'?'json':'pdf'}`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }catch(e){setReportError(e instanceof Error?e.message:'Report generation failed.');}finally{setPending(null);}
+ }
+const apps=applications.filter(a=>(!filters.project||filters.project==='all'||projectOf(a.name)===filters.project)&&(!filters.app||filters.app==='all'||a.name===filters.app));const rows=apps.flatMap(a=>a.imageTags.map(t=>({a,t}))).sort((a,b)=>b.t.createdAt.localeCompare(a.t.createdAt));return <div><Header title="Reports" subtitle="Security assessment and technical evidence per image tag"/><div className="v3-wrap p-6 space-y-4"><div><h2 className="text-xl font-semibold">Report library</h2><p className="text-sm text-muted-foreground">Choose a build and report format. Summary is compact; technical export includes complete evidence. JSON exports remediation metadata without PDF rendering.</p></div><Toolbar filters={[{key:'project',label:'projects',options:[...new Set(applications.map(a=>projectOf(a.name)))]},{key:'app',label:'services',options:applications.filter(a=>!filters.project||filters.project==='all'||projectOf(a.name)===filters.project).map(a=>a.name)}]} values={filters} onChange={(k,v)=>setFilters({...filters,[k]:v,...(k==='project'?{app:'all'}:{})})} onReset={()=>setFilters({})}/>{reportError&&<p className="v3-error" role="alert">{reportError}</p>}<section className="v3-section !p-0 overflow-hidden"><div className="p-4 flex items-center gap-2"><FileText className="h-4 w-4"/><b className="text-sm">Available reports</b><span className="text-xs text-muted-foreground">{rows.length} image tags</span></div>{error?<p className="v3-error">{error}</p>:loading?<div className="v3-empty">Loading reports…</div>:rows.length===0?<div className="v3-empty">No image tags in scope.</div>:<div className="overflow-x-auto"><table className="v31-table"><thead><tr>{['Project','Service','Image tag','Risk','Open C / H','Gate','Reports'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map(({a,t})=><tr key={t.id}><td>{projectOf(a.name)}</td><td><Link className="v3-link" href={`/dashboard/applications/${a.id}`}>{serviceOf(a.name)}</Link></td><td><span className="font-mono">{t.tag}</span><div className="text-xs text-muted-foreground">{formatWibDate(t.createdAt)}</div></td><td>{t.riskScore}</td><td>{t.openFindings?`${t.openFindings.critical} / ${t.openFindings.high}`:'—'}</td><td>{t.gateStatus?.toUpperCase()||'Not reviewed'}</td><td><div className="flex gap-2 flex-wrap"><button type="button" disabled={!!pending} className="v3-primary" onClick={()=>downloadReport(a.id,t.id,'summary')}><Download className="h-3 w-3"/> {pending===`${t.id}:summary`?'Generating…':'Summary'}</button><button type="button" disabled={!!pending} className="v3-filter !min-w-0 disabled:opacity-50" onClick={()=>downloadReport(a.id,t.id,'technical')}>{pending===`${t.id}:technical`?'Generating…':'Technical'}</button><button type="button" disabled={!!pending} className="v3-filter !min-w-0 disabled:opacity-50" onClick={()=>downloadReport(a.id,t.id,'json')}>{pending===`${t.id}:json`?'Exporting…':'JSON'}</button></div></td></tr>)}</tbody></table></div>}</section></div></div>}

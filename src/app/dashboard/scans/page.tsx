@@ -1,5 +1,6 @@
 "use client";
 
+import { formatWib } from "@/lib/timezone";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useApplications } from "@/lib/api";
@@ -16,7 +17,7 @@ const STATUS_BADGE: Record<string, string> = {
 
 export default function ScanHistoryPage() {
   const { applications } = useApplications();
-  const [filters, setFilters] = useState<Record<string, string>>({ scanner: "all", type: "all", status: "all" });
+  const [filters, setFilters] = useState<Record<string, string>>({ scanner: "all", scanType: "all", status: "all" });
 
   const allScans = useMemo(
     () =>
@@ -44,7 +45,7 @@ export default function ScanHistoryPage() {
 
   const scans = allScans
     .filter((s) => filters.scanner === "all" || s.scanner === filters.scanner)
-    .filter((s) => filters.type === "all" || s.scanType === filters.type)
+    .filter((s) => filters.scanType === "all" || s.scanType === filters.scanType)
     .filter((s) => filters.status === "all" || s.status === filters.status);
 
   return (
@@ -57,12 +58,12 @@ export default function ScanHistoryPage() {
         <Toolbar
           filters={[
             { key: "scanner", label: "scanners", options: scanners },
-            { key: "type", label: "types", options: types },
+            { key: "scanType", label: "scan types", options: types },
             { key: "status", label: "statuses", options: ["completed", "running", "failed"] },
           ]}
           values={filters}
           onChange={(k, v) => setFilters((f) => ({ ...f, [k]: v }))}
-          onReset={() => setFilters({ scanner: "all", type: "all", status: "all" })}
+          onReset={() => setFilters({ scanner: "all", scanType: "all", status: "all" })}
           note={`${allScans.length} total scans`}
         />
         <Card className="border-0 shadow-sm">
@@ -105,7 +106,7 @@ export default function ScanHistoryPage() {
                           <Link className="v3-link" href={`/dashboard/applications/${s.appId}/tags/${s.tagId}/scans/${s.id}`}>{s.total ?? "—"}</Link>
                         </td>
                         <td className="px-4 py-3 text-xs text-slate-500">
-                          {new Date(s.scannedAt).toLocaleString()}
+                          {formatWib(s.scannedAt)}
                         </td>
                         <td className="px-4 py-3">
                           <span

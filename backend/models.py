@@ -1,3 +1,4 @@
+import os
 from datetime import datetime
 from sqlalchemy import (
     Column, String, Boolean, DateTime, Integer,
@@ -35,7 +36,7 @@ class User(Base):
     role         = Column(String(64), default="viewer")     # "admin" | "security_engineer" | "developer" | "viewer"
     # None = access to all apps; a list of application IDs = restricted access.
     allowed_apps = Column(JSON, nullable=True)
-    is_active    = Column(Boolean, default=True)
+    active       = Column("is_active", Boolean, default=True)
     failed_login_attempts = Column(Integer, default=0, nullable=False)
     locked_until = Column(DateTime, nullable=True)
     last_login   = Column(DateTime, nullable=True)
@@ -73,7 +74,7 @@ class Role(Base):
     name        = Column(String(64), primary_key=True)
     description = Column(String(256), nullable=True, default="")
     permissions = Column(JSON, nullable=False, default=list)  # list of permission ids
-    is_system   = Column(Boolean, default=False)
+    system_role = Column("is_system", Boolean, default=False)
     created_at  = Column(DateTime, default=datetime.utcnow)
 
 
@@ -108,7 +109,7 @@ class ApiKey(Base):
     created_by = Column(String(128), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     last_used  = Column(DateTime, nullable=True)
-    is_active  = Column(Boolean, default=True)
+    active       = Column("is_active", Boolean, default=True)
 
 
 class Certificate(Base):
@@ -165,6 +166,10 @@ class ImageTag(Base):
     gate_by        = Column(String(128), nullable=True)
     gate_at        = Column(DateTime, nullable=True)
     gate_note      = Column(Text, nullable=True)
+    quality_gate_status = Column(String(16), nullable=True)
+    quality_gate_by = Column(String(128), nullable=True)
+    quality_gate_at = Column(DateTime, nullable=True)
+    quality_gate_note = Column(Text, nullable=True)
 
     application = relationship("Application", back_populates="image_tags")
     scans = relationship(
@@ -207,6 +212,8 @@ class Finding(Base):
     severity    = Column(String(16), nullable=False, default="info", index=True)
     scanner     = Column(String(64), nullable=False)
     scan_type   = Column(String(32), nullable=False)
+    category    = Column(String(32), nullable=True)
+    rule_id     = Column(String(512), nullable=True)
     file_path   = Column(String(1024), nullable=True)
     line_number = Column(Integer, nullable=True)
     cwe         = Column(String(32), nullable=True)
@@ -223,6 +230,8 @@ class Finding(Base):
     severity_justification = Column(Text, nullable=True)
     # "open" | "mitigated" | "false_positive" | "accepted"
     status      = Column(String(24), nullable=False, default="open", index=True)
+    status_by = Column(String(128), nullable=True)
+    status_at = Column(DateTime, nullable=True)
     found_at    = Column(DateTime, default=datetime.utcnow)
     # Stable fingerprint used to deduplicate and to carry status across re-scans.
     dedup_hash  = Column(String(64), nullable=False, index=True)
@@ -270,7 +279,6 @@ class ScanSnapshot(Base):
 # ══════════════════════════════════════════════════════════════════
 # DB setup
 # ══════════════════════════════════════════════════════════════════
-import os
 
 
 def _build_database_url() -> str:

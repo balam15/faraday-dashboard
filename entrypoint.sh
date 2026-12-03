@@ -1,8 +1,17 @@
 #!/bin/sh
 set -e
+umask 077
 
 # Ensure data directory exists
 mkdir -p /data
+if [ "$(id -u)" -eq 0 ]; then
+  echo "Refusing root runtime; run as faraday (UID 1001)." >&2
+  exit 1
+fi
+if [ ! -w /data ]; then
+  echo "Persistent /data must be writable by the runtime UID." >&2
+  exit 1
+fi
 
 # ── Stable SECRET_KEY ────────────────────────────────────────────────
 # A random key per restart would invalidate every session on every deploy.
@@ -11,7 +20,7 @@ if [ -z "$SECRET_KEY" ]; then
   if [ -f /data/secret_key ]; then
     SECRET_KEY="$(cat /data/secret_key)"
   else
-    SECRET_KEY="$(head -c 48 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 48)"
+    SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
     printf '%s' "$SECRET_KEY" > /data/secret_key
     chmod 600 /data/secret_key
   fi
@@ -43,7 +52,6 @@ until alembic upgrade head; do
 done
 cd /app
 
-# The app processes run as the non-root 'faraday' user; hand them /data.
-chown -R faraday:faraday /data 2>/dev/null || true
+# Volume ownership must be prepared before deployment.
 
 exec /usr/bin/supervisord -c /app/supervisord.conf

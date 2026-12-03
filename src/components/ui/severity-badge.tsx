@@ -26,6 +26,7 @@ interface SeverityCountsProps {
   medium: number;
   low: number;
   info?: number;
+  mitigated?: number;
   compact?: boolean;
 }
 
@@ -35,6 +36,7 @@ export function SeverityCounts({
   medium,
   low,
   info,
+  mitigated,
   compact = false,
 }: SeverityCountsProps) {
   const items = [
@@ -45,10 +47,13 @@ export function SeverityCounts({
     ...(info !== undefined
       ? [{ label: "I", value: info, color: "bg-[#94a3b8] text-white", title: "Info" }]
       : []),
+    ...(mitigated !== undefined
+      ? [{ label: "R", value: mitigated, color: "bg-[#16866a] text-white", title: "Mitigated only" }]
+      : []),
   ];
 
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex flex-wrap items-center gap-1.5">
       {items.map((item) => (
         <div
           key={item.label}

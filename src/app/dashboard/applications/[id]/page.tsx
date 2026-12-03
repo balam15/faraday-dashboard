@@ -1,5 +1,6 @@
 "use client";
 
+import { formatWib, formatWibDate, wibDateKey } from "@/lib/timezone";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import Link from "next/link";
@@ -7,7 +8,8 @@ import {
   getRiskBadgeClass,
   type ScanResult,
 } from "@/lib/mock-data";
-import { useApplication, useFindings, useMe, deleteApp, deleteTag, setTagGate, clearTagGate } from "@/lib/api";
+import { useApplication, useFindings, useMe, deleteApp, deleteTag } from "@/lib/api";
+import { GateActions } from "@/components/gate-actions";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Header } from "@/components/layout/header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,8 +25,6 @@ import {
   Clock,
   Hash,
   ScanLine,
-  CheckCircle2,
-  XCircle,
   Loader2,
   FileDown,
   Trash2,
@@ -37,17 +37,13 @@ import {
   Boxes,
 } from "lucide-react";
 import { findingsHref } from "@/lib/finding-navigation";
+import { RemediationRegister } from "@/components/remediation-register";
 import { FindingsRegister } from "@/components/findings-register";
 import type { ImageTag } from "@/lib/mock-data";
+import { scanRemediation, remediationLabel, severityTotal } from "@/lib/remediation-metrics";
 
 function formatDate(dateString: string) {
-  return new Date(dateString).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatWib(dateString);
 }
 
 const scanTypeColor: Record<string, string> = {
@@ -65,12 +61,18 @@ const scannerIcons: Record<string, string> = {
   MegaLinter: "🔬",
 };
 
-function ScanStatusIcon({ status }: { status: ScanResult["status"] }) {
-  if (status === "completed")
-    return <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />;
-  if (status === "failed")
-    return <XCircle className="h-3.5 w-3.5 text-red-500" />;
-  return <Loader2 className="h-3.5 w-3.5 text-blue-500 animate-spin" />;
+function ScanRemediationStatus({ scan }: { scan: ScanResult }) {
+  const { label, tone } = remediationLabel(scan);
+  return <span title={`Scan execution: ${scan.status}`} className={`text-xs font-medium ${tone}`}>{label}</span>;
+}
+
+function ActiveScanCounts({ scan }: { scan: ScanResult }) {
+  const metrics = scanRemediation(scan);
+  if (!scan.openFindings || !metrics) return <span className="text-xs text-slate-500">Counts unavailable</span>;
+  return <div className="flex flex-wrap items-center gap-2" title="C/H/M/L/I: open findings; R: mitigated only">
+    <SeverityCounts critical={scan.openFindings.critical} high={scan.openFindings.high} medium={scan.openFindings.medium} low={scan.openFindings.low} info={scan.openFindings.info} mitigated={metrics.mitigated} />
+    {metrics.other > 0 && <span className="text-xs text-slate-500" title="Accepted or false positive, not mitigated">{metrics.other} reviewed</span>}
+  </div>;
 }
 
 function DownloadReportButton({
@@ -83,29 +85,32 @@ function DownloadReportButton({
   tagName: string;
 }) {
   const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
 
   async function handleDownload() {
     setDownloading(true);
+    setDownloadError("");
     try {
-      const res = await fetch(`/api/report/${appId}/${tagId}`);
-      if (!res.ok) throw new Error("Failed to generate report");
+      const res = await fetch(`/api/report/${appId}/${tagId}?mode=technical`);
+      if (!res.ok) throw new Error(`Technical report failed (HTTP ${res.status})`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `vulnera-report-${tagName}-${new Date().toISOString().slice(0, 10)}.pdf`;
+      a.download = `vulnera-technical-${tagName}-${wibDateKey(new Date())}.pdf`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch (err) {
-      console.error("Download failed:", err);
+      setDownloadError(err instanceof Error ? err.message : "Technical report failed");
     } finally {
       setDownloading(false);
     }
   }
 
   return (
+    <div className="flex flex-col items-end gap-1">
     <button
       onClick={handleDownload}
       disabled={downloading}
@@ -116,8 +121,10 @@ function DownloadReportButton({
       ) : (
         <FileDown className="h-3.5 w-3.5" />
       )}
-      {downloading ? "Generating..." : "Export PDF"}
+      {downloading ? "Generating..." : "Technical PDF"}
     </button>
+    {downloadError && <span role="alert" className="text-xs text-rose-700">{downloadError}</span>}
+    </div>
   );
 }
 
@@ -146,95 +153,6 @@ function GateBadge({ status }: { status?: string | null }) {
   );
 }
 
-function GateControl({
-  imageTag,
-  canGate,
-  onChanged,
-}: {
-  imageTag: ImageTag;
-  canGate: boolean;
-  onChanged: () => void;
-}) {
-  const [busy, setBusy] = useState(false);
-
-  async function mark(status: "pass" | "fail") {
-    let note: string | undefined;
-    if (status === "fail") {
-      note = window.prompt("Reason for failing this image tag (optional):") ?? undefined;
-    }
-    setBusy(true);
-    try {
-      await setTagGate(imageTag.id, status, note);
-      onChanged();
-    } catch (e) {
-      alert(e instanceof Error ? e.message : "Failed to set gate status");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function clear() {
-    setBusy(true);
-    try {
-      await clearTagGate(imageTag.id);
-      onChanged();
-    } catch (e) {
-      alert(e instanceof Error ? e.message : "Failed to clear gate status");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="mb-4">
-      <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-slate-100">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs font-medium text-slate-500">Vulnerability Gate</span>
-          <GateBadge status={imageTag.gateStatus} />
-          {imageTag.gateBy && (
-            <span className="text-[11px] text-slate-400">
-              by {imageTag.gateBy}
-              {imageTag.gateAt ? ` · ${formatDate(imageTag.gateAt)}` : ""}
-            </span>
-          )}
-        </div>
-        {canGate && (
-          <div className="flex items-center gap-1.5">
-            <button
-              onClick={() => mark("pass")}
-              disabled={busy}
-              className="px-2.5 py-1 text-xs font-medium rounded-md border border-green-200 text-green-700 hover:bg-green-50 disabled:opacity-50"
-            >
-              Mark Pass
-            </button>
-            <button
-              onClick={() => mark("fail")}
-              disabled={busy}
-              className="px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 text-red-700 hover:bg-red-50 disabled:opacity-50"
-            >
-              Mark Fail
-            </button>
-            {imageTag.gateStatus && (
-              <button
-                onClick={clear}
-                disabled={busy}
-                className="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-50"
-              >
-                Clear
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-      {imageTag.gateNote && (
-        <p className="text-[11px] text-slate-500 mt-1 px-3">
-          <span className="font-medium">Note:</span> {imageTag.gateNote}
-        </p>
-      )}
-    </div>
-  );
-}
-
 function ImageTagCard({
   app,
   imageTag,
@@ -252,15 +170,20 @@ function ImageTagCard({
   onChanged: () => void;
   onDeleteTag: (id: string, name: string) => void;
 }) {
+  const [expanded,setExpanded]=useState(idx===0);
+  const scanMetrics = imageTag.scans.map(scanRemediation);
+  const completeCounts = !!imageTag.openFindings && scanMetrics.every(m => m !== null);
+  const mitigatedCount = scanMetrics.reduce((sum, m) => sum + (m?.mitigated ?? 0), 0);
+  const reviewedCount = scanMetrics.reduce((sum, m) => sum + (m?.other ?? 0), 0);
   return (
-    <div className="border border-slate-100 rounded-xl p-4 hover:border-slate-200 transition-colors bg-slate-50/50">
-      <div className="flex items-start justify-between mb-4">
+    <div className="v3-section">
+      <div className="flex flex-wrap gap-3 items-start justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5">
+            <button type="button" onClick={()=>setExpanded(v=>!v)} aria-expanded={expanded} className="flex items-center gap-1.5 cursor-pointer"><ChevronRight className={`h-4 w-4 transition-transform ${expanded?"rotate-90":""}`} />
               <Tag className="h-4 w-4 text-blue-500" />
               <span className="font-mono font-semibold text-slate-800">{imageTag.tag}</span>
-            </div>
+            </button>
             {idx === 0 && (
               <Badge className="text-[10px] px-1.5 py-0 bg-blue-600 text-white border-0">latest</Badge>
             )}
@@ -278,14 +201,11 @@ function ImageTagCard({
             </span>
           </div>
         </div>
-        <div className="flex items-center gap-3">
-          <SeverityCounts
-            critical={imageTag.totalFindings.critical}
-            high={imageTag.totalFindings.high}
-            medium={imageTag.totalFindings.medium}
-            low={imageTag.totalFindings.low}
-            info={imageTag.totalFindings.info}
-          />
+        <div className="flex flex-wrap items-center gap-3"><GateBadge status={imageTag.gateStatus}/><span className="text-xs text-muted-foreground">{imageTag.scans.length} scans · {severityTotal(imageTag.totalFindings)} total detected</span>
+          {completeCounts && imageTag.openFindings ? <>
+            <SeverityCounts critical={imageTag.openFindings.critical} high={imageTag.openFindings.high} medium={imageTag.openFindings.medium} low={imageTag.openFindings.low} info={imageTag.openFindings.info} mitigated={mitigatedCount} />
+            {reviewedCount > 0 && <span className="text-xs text-slate-500">{reviewedCount} reviewed</span>}
+          </> : <span className="text-xs text-slate-500">Active counts unavailable</span>}
           <span className={`text-sm font-bold px-2 py-0.5 rounded-lg ${getRiskBadgeClass(imageTag.riskScore)}`}>
             {imageTag.riskScore}
           </span>
@@ -302,8 +222,7 @@ function ImageTagCard({
         </div>
       </div>
 
-      <GateControl imageTag={imageTag} canGate={canGate} onChanged={onChanged} />
-
+      {expanded&&<div className="mt-4 space-y-3"><div className="flex flex-wrap justify-between items-center gap-2 border-y py-3"><span className="text-xs text-muted-foreground">Gate reviewer: {imageTag.gateBy||"Not reviewed"} {imageTag.gateAt?formatDate(imageTag.gateAt):""}</span>{canGate&&<GateActions tag={imageTag} appName={app.name} onChanged={onChanged}/>}</div>{imageTag.gateNote&&<p className="text-xs text-muted-foreground">Review note: {imageTag.gateNote}</p>}
       <div className="space-y-2">
         <p className="text-xs font-medium text-slate-500 flex items-center gap-1.5 mb-2">
           <ScanLine className="h-3.5 w-3.5" />
@@ -325,37 +244,28 @@ function ImageTagCard({
                   variant="outline"
                   className={`text-[10px] px-1.5 py-0 border ${scanTypeColor[scan.scanType] || "bg-gray-100 text-gray-600"}`}
                 >
-                  {scan.scanType}
+                  {(scan.coverageTypes||[scan.scanType]).join(" + ")}
                 </Badge>
                 <span className="text-[10px] text-slate-400">{scan.format}</span>
               </div>
               <div className="flex items-center gap-2 mt-0.5">
                 <p className="text-xs text-slate-400">Scanned {formatDate(scan.scannedAt)}</p>
-                {(scan.total ?? 0) > 0 && (
+                {(scanRemediation(scan)?.total ?? 0) > 0 && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700">
                     <span className="h-1.5 w-8 rounded-full bg-slate-100 overflow-hidden">
-                      <span className="block h-full rounded-full bg-emerald-500" style={{ width: `${scan.resolvedPct ?? 0}%` }} />
+                      <span className="block h-full rounded-full bg-emerald-500" style={{ width: `${scanRemediation(scan)?.pct ?? 0}%` }} />
                     </span>
-                    {scan.resolvedPct ?? 0}% resolved
+                    {scanRemediation(scan)?.pct ?? 0}% resolved
                   </span>
                 )}
               </div>
             </div>
-            <SeverityCounts
-              critical={scan.findings.critical}
-              high={scan.findings.high}
-              medium={scan.findings.medium}
-              low={scan.findings.low}
-              info={scan.findings.info}
-            />
-            <div className="flex items-center gap-1.5 ml-2">
-              <ScanStatusIcon status={scan.status} />
-              <span className="text-xs text-slate-500 capitalize">{scan.status}</span>
-            </div>
+            <ActiveScanCounts scan={scan} />
+            <ScanRemediationStatus scan={scan} />
             <ChevronRight className="h-4 w-4 text-slate-300 group-hover:text-slate-500 ml-1 transition-colors" />
           </Link>
         ))}
-      </div>
+      </div></div>}
     </div>
   );
 }
@@ -370,14 +280,14 @@ export default function ApplicationDetailPage() {
   const { me } = useMe();
   const canManageApps = !!me?.permissions.includes("manage_applications");
   const canGate = !!me?.permissions.includes("manage_findings");
-  const { confirm, ConfirmModal } = useConfirm();
+  const { confirm: askConfirmation, ConfirmModal } = useConfirm();
   const [tab, setTab] = useState<TabName>("Overview");
   const findingData = useFindings();
   const [findingFilters, setFindingFilters] = useState<Record<string,string>>({});
 
   async function handleDeleteApp() {
     if (!app) return;
-    const ok = await confirm({
+    const ok = await askConfirmation({
       title: "Delete application?",
       message: `"${app.name}" and all its image tags, scans, and findings will be permanently deleted.`,
       confirmLabel: "Delete application",
@@ -387,12 +297,12 @@ export default function ApplicationDetailPage() {
       await deleteApp(app.id);
       router.push("/dashboard/applications");
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Failed to delete application");
+      await askConfirmation({ title: "Operation failed", message: e instanceof Error ? e.message : "Failed to delete application", confirmLabel: "OK", destructive: false });
     }
   }
 
   async function handleDeleteTag(tagId: string, tagName: string) {
-    const ok = await confirm({
+    const ok = await askConfirmation({
       title: "Delete image tag?",
       message: `"${tagName}" and all its scans will be permanently deleted.`,
       confirmLabel: "Delete tag",
@@ -402,7 +312,7 @@ export default function ApplicationDetailPage() {
       await deleteTag(tagId);
       reload();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Failed to delete tag");
+      await askConfirmation({ title: "Operation failed", message: e instanceof Error ? e.message : "Failed to delete tag", confirmLabel: "OK", destructive: false });
     }
   }
 
@@ -417,7 +327,7 @@ export default function ApplicationDetailPage() {
 
   const open = appOpenTotal(app);
   const mitigated = appMitigated(app);
-  const openCounts = app.openFindings ?? app.totalFindings;
+  const openCounts = app.securityOpenFindings ?? app.openFindings ?? app.totalFindings;
   const criticalHigh = openCounts.critical + openCounts.high;
   const href = (extra:Record<string,string> = {}) => findingsHref({appId:app.id,...extra});
   const appFindings = findingData.findings.filter(f=>f.applicationId===app.id);
@@ -450,13 +360,13 @@ export default function ApplicationDetailPage() {
 
         {/* 6 KPIs */}
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
-          <StatCard label="Risk score" value={app.riskScore} note="Maximum tag risk" accent="blue" onClick={()=>setTab("Image Tags")} />
-          <StatCard label="Open findings" value={open} note="Active" accent="red" icon={AlertTriangle} href={href({status:"open"})} />
+          <StatCard label="Security risk" value={app.riskScore} note="Maximum tag risk" accent="blue" onClick={()=>setTab("Image Tags")} />
+          <StatCard label="Open (all categories)" value={open} note="Active" accent="red" icon={AlertTriangle} href={href({status:"open"})} />
           <StatCard label="Mitigated" value={mitigated} note="Mitigated only" accent="green" icon={ShieldCheck} href={href({status:"mitigated"})} />
-          <StatCard label="Critical + High" value={criticalHigh} note="Active only" accent="orange" href={href({status:"open",severity:"critical-high"})} />
+          <StatCard label="Security C + H" value={criticalHigh} note="Active only" accent="orange" href={href({status:"open",severity:"critical-high",category:"Security scope"})} />
           <StatCard label="Image tags" value={app.imageTags.length} note="Scanned" icon={Layers} onClick={()=>setTab("Image Tags")} />
           <StatCard
-            label="Gate"
+            label="Security gate"
             value={<span className="text-base">{gate === "pass" ? "PASS" : gate === "fail" ? "FAIL" : "—"}</span>}
             note="Aggregate"
             onClick={()=>setTab("Image Tags")}
@@ -464,6 +374,7 @@ export default function ApplicationDetailPage() {
           />
         </div>
 
+        <div className="text-sm flex gap-4"><Link className="v3-link" href={href({category:"Code Quality",status:"open"})}>Code Quality open: {Object.values(app.qualityOpenFindings||{}).reduce((a,b)=>a+b,0)}</Link><Link className="v3-link" href={href({category:"Review required",status:"open"})}>Review required: {app.reviewOpen??0}</Link></div>
         {/* Tabs */}
         <div className="flex gap-6 border-b border-slate-200 overflow-x-auto">
           {TABS.map((t) => (
@@ -516,7 +427,7 @@ export default function ApplicationDetailPage() {
                     ["Image tags", String(app.imageTags.length)],
                     ["Latest tag", [...app.imageTags].sort((a,b)=>new Date(b.createdAt).getTime()-new Date(a.createdAt).getTime())[0]?.tag || "—"],
                     ["Gate", gate === "pass" ? "PASS" : gate === "fail" ? "FAIL" : "Not reviewed"],
-                    ["Last scanned", new Date(app.lastScanned).toLocaleDateString()],
+                    ["Last scanned", formatWibDate(app.lastScanned)],
                   ].map(([k, v]) => (
                     <div key={k} className="flex items-center justify-between border-b border-slate-50 pb-2">
                       <dt className="text-slate-500">{k}</dt>
@@ -529,11 +440,12 @@ export default function ApplicationDetailPage() {
           </div>
         )}
 
-        {(tab === "Findings" || tab === "Remediation") && <FindingsRegister key={tab} findings={tab === "Remediation" ? appFindings.filter(f=>f.status==="open") : appFindings} filters={findingFilters} onFilters={setFindingFilters} showScope={false} loading={findingData.loading} error={findingData.error} />}
+        {tab === "Findings" && <FindingsRegister key={tab} findings={appFindings} filters={findingFilters} onFilters={setFindingFilters} showScope={false} showTag loading={findingData.loading} error={findingData.error} />}
+        {tab === "Remediation" && <RemediationRegister key={app.id} findings={appFindings} initialTag={[...app.imageTags].sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0]?.tag} loading={findingData.loading} error={findingData.error} applicationScoped />}
 
         {tab === "Image Tags" && (
           <div className="space-y-4">
-            {app.imageTags.map((imageTag, idx) => (
+            {[...app.imageTags].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map((imageTag, idx) => (
               <ImageTagCard
                 key={imageTag.id}
                 app={app}
@@ -573,20 +485,14 @@ export default function ApplicationDetailPage() {
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-medium text-slate-700 group-hover:text-blue-600">{scan.scanner}</span>
                           <Badge variant="outline" className={`text-[10px] px-1.5 py-0 border ${scanTypeColor[scan.scanType] || "bg-gray-100 text-gray-600"}`}>
-                            {scan.scanType}
+                            {(scan.coverageTypes||[scan.scanType]).join(" + ")}
                           </Badge>
                           <span className="text-[10px] font-mono text-slate-400">{scan.tagName}</span>
                         </div>
                         <p className="text-xs text-slate-400 mt-0.5">Scanned {formatDate(scan.scannedAt)}</p>
                       </div>
-                      <SeverityCounts
-                        critical={scan.findings.critical}
-                        high={scan.findings.high}
-                        medium={scan.findings.medium}
-                        low={scan.findings.low}
-                        info={scan.findings.info}
-                      />
-                      <ScanStatusIcon status={scan.status} />
+                      <ActiveScanCounts scan={scan} />
+                      <ScanRemediationStatus scan={scan} />
                       <ChevronRight className="h-4 w-4 text-slate-300 group-hover:text-slate-500" />
                     </Link>
                   ))}

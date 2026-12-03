@@ -4,6 +4,7 @@ from __future__ import annotations
 import html
 import json
 import re
+from classification import classify
 from typing import Dict, List, Optional
 
 from .base import (
@@ -112,6 +113,8 @@ def _strip_html(text: str) -> str:
 
 def parse(content: bytes) -> ParseResult:
     data = json.loads(content.decode("utf-8", "replace"))
+    if not isinstance(data, dict) or not isinstance(data.get("runs"), list) or not data["runs"]:
+        raise ValueError("Invalid SARIF runs array")
     findings: List[ParsedFinding] = []
     tool_name = SCANNER
 
@@ -183,7 +186,10 @@ def parse(content: bytes) -> ParseResult:
             if help_uri:
                 references.append(str(help_uri))
 
+            signals = sec is not None or _rule_cwe(rule) is not None or any(str(t).lower() in ("security", "vulnerability") for t in (props.get("tags") or []))
             findings.append(ParsedFinding(
+                rule_id=rule_id or rule.get("id"),
+                category=classify(tool_name, DEFAULT_SCAN_TYPE, rule_id or rule.get("id"), security_signal=signals),
                 title=title,
                 severity=_rule_severity(rule, result.get("level")),
                 file_path=file_path,

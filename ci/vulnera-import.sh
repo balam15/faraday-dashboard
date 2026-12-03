@@ -24,13 +24,11 @@ if [ -n "${SCRIPT_HOME:-}" ] && [ -f "${SCRIPT_HOME}/lib/common.sh" ]; then
   source "${SCRIPT_HOME}/lib/common.sh"
 else
   log()  { printf '[INFO] %s\n' "$*"; }
-  warn() { printf '[WARN] %s\n' "$*" >&2; }
   security_result() { printf '[ERROR] %s\n' "$*" >&2; return 1; }
 fi
 
 SCAN_TYPE="${1:-}"
 REPORT_FILE="${2:-}"
-TAGS="${3:-}"
 TEST_TITLE="${4:-${SCAN_TYPE}}"
 
 API_KEY="${DASHBOARD_API_KEY:-${DD_API_KEY:-}}"
@@ -80,7 +78,7 @@ log "Upload ${TEST_TITLE} -> ${DASHBOARD_URL} (app=${APP_NAME} tag=${IMAGE_TAG} 
 
 RESPONSE_FILE="$(mktemp)"
 HTTP_CODE="$(
-  curl -sS -k --noproxy '*' \
+  curl -sS --noproxy '*' \
     --connect-timeout 30 --max-time 300 \
     -w '%{http_code}' \
     -X POST "${DASHBOARD_URL}/api/import-scan" \

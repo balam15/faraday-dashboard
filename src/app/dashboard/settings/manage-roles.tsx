@@ -80,7 +80,7 @@ export function ManageRolesSection() {
   const { roles: apiRoles, reload: reloadRoles } = useRoles();
   const { me } = useMe();
   const canManageRoles = !!me?.permissions.includes("manage_roles");
-  const { confirm, ConfirmModal } = useConfirm();
+  const { confirm: askConfirmation, ConfirmModal } = useConfirm();
 
   const [selectedRole, setSelectedRole] = useState<RoleCard | null>(null);
   const [roleDialogOpen, setRoleDialogOpen] = useState(false);
@@ -141,7 +141,7 @@ export function ManageRolesSection() {
   }
 
   async function handleDeleteRole(rawName: string, label?: string) {
-    const ok = await confirm({
+    const ok = await askConfirmation({
       title: "Delete role?",
       message: `Role "${label ?? rawName}" will be deleted.`,
       confirmLabel: "Delete role",
@@ -153,7 +153,7 @@ export function ManageRolesSection() {
       setRoleDialogOpen(false);
       reloadRoles();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Failed to delete role");
+      await askConfirmation({ title: "Operation failed", message: e instanceof Error ? e.message : "Failed to delete role", confirmLabel: "OK", destructive: false });
     }
   }
 

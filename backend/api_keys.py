@@ -30,7 +30,7 @@ def generate(db: Session, name: str, created_by: Optional[str] = None) -> Tuple[
         prefix=f"{_PREFIX}{secret[:4]}",
         key_hash=_hash(full_key),
         created_by=created_by,
-        is_active=True,
+        active=True,
     )
     db.add(row)
     db.commit()
@@ -43,7 +43,7 @@ def verify(db: Session, presented: str) -> Optional[ApiKey]:
         return None
     row = (
         db.query(ApiKey)
-        .filter(ApiKey.key_hash == _hash(presented), ApiKey.is_active.is_(True))
+        .filter(ApiKey.key_hash == _hash(presented), ApiKey.active.is_(True))
         .first()
     )
     if row:

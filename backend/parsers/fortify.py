@@ -11,7 +11,8 @@ import io
 import re
 import zipfile
 from typing import Dict, List, Optional
-from xml.etree import ElementTree as ET
+from defusedxml import ElementTree as ET
+from typing import Any
 
 from .base import ParsedFinding, ParseResult, normalize_cwe
 
@@ -27,14 +28,14 @@ def _localname(tag: str) -> str:
     return tag.split("}", 1)[-1] if "}" in tag else tag
 
 
-def _strip_ns(root: ET.Element) -> ET.Element:
+def _strip_ns(root: Any) -> Any:
     for el in root.iter():
         el.tag = _localname(el.tag)
         el.attrib = {_localname(k): v for k, v in el.attrib.items()}
     return root
 
 
-def _inner_text(el: Optional[ET.Element]) -> str:
+def _inner_text(el: Optional[Any]) -> str:
     if el is None:
         return ""
     text = "".join(el.itertext())
@@ -81,11 +82,18 @@ def _extract_fvdl(content: bytes) -> bytes:
                 name = next((n for n in zf.namelist() if n.lower().endswith(".fvdl")), None)
             if name is None:
                 raise ValueError("No audit.fvdl found inside the FPR archive")
-            return zf.read(name)
+            max_size = 128 * 1024 * 1024
+            if zf.getinfo(name).file_size > max_size:
+                raise ValueError("FVDL exceeds 128 MiB")
+            with zf.open(name) as stream:
+                data = stream.read(max_size + 1)
+            if len(data) > max_size:
+                raise ValueError("FVDL exceeds 128 MiB")
+            return data
     return content
 
 
-def _build_descriptions(root: ET.Element) -> Dict[str, Dict[str, str]]:
+def _build_descriptions(root: Any) -> Dict[str, Dict[str, str]]:
     """classID → {abstract, explanation, recommendations}."""
     out: Dict[str, Dict[str, str]] = {}
     for desc in root.iter("Description"):
@@ -100,7 +108,7 @@ def _build_descriptions(root: ET.Element) -> Dict[str, Dict[str, str]]:
     return out
 
 
-def _priority_from_metainfo(inst_info: Optional[ET.Element]) -> Optional[str]:
+def _priority_from_metainfo(inst_info: Optional[Any]) -> Optional[str]:
     if inst_info is None:
         return None
     meta = inst_info.find("MetaInfo")
@@ -112,7 +120,7 @@ def _priority_from_metainfo(inst_info: Optional[ET.Element]) -> Optional[str]:
     return None
 
 
-def _metainfo_group(inst_info: Optional[ET.Element], name: str) -> Optional[str]:
+def _metainfo_group(inst_info: Optional[Any], name: str) -> Optional[str]:
     """Read a named MetaInfo Group (e.g. Impact, Probability, Accuracy)."""
     if inst_info is None:
         return None
@@ -125,7 +133,7 @@ def _metainfo_group(inst_info: Optional[ET.Element], name: str) -> Optional[str]
     return None
 
 
-def _find_source_location(vuln: ET.Element):
+def _find_source_location(vuln: Any):
     """Return (path, line) of the last (sink) SourceLocation, if any."""
     path = line = None
     for sl in vuln.iter("SourceLocation"):
@@ -138,7 +146,7 @@ def _find_source_location(vuln: ET.Element):
 
 def parse(content: bytes) -> ParseResult:
     fvdl = _extract_fvdl(content)
-    root = _strip_ns(ET.fromstring(fvdl))
+    root = _strip_ns(ET.fromstring(fvdl, forbid_dtd=True))
     descriptions = _build_descriptions(root)
 
     findings: List[ParsedFinding] = []

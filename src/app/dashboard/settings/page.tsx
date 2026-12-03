@@ -1,5 +1,8 @@
 "use client";
 
+import { formatWibDate } from "@/lib/timezone";
+import { accessOptions, accessLabel } from "@/lib/project-scope";
+
 import { useEffect, useState } from "react";
 import {
   useLdapConfig,
@@ -122,7 +125,7 @@ export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState("ldap");
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
-  const { confirm, ConfirmModal } = useConfirm();
+  const { confirm: askConfirmation, ConfirmModal } = useConfirm();
 
   // Live backend data
   const { config: ldapConfig } = useLdapConfig();
@@ -132,7 +135,7 @@ export default function SettingsPage() {
   const { settings: loadedSettings } = useSystemSettings();
   const { certificates, reload: reloadCerts } = useCertificates();
   const { configured: dirConfigured, groups: dirGroups, loading: dirGroupsLoading } = useDirectoryGroups();
-  const availableApps = applications.map((a) => a.name);
+  const availableApps = accessOptions(applications.map((a) => a.name));
 
   // System settings (Security + Notifications)
   const [sys, setSys] = useState<Partial<SystemSettings>>({});
@@ -216,7 +219,7 @@ export default function SettingsPage() {
   }
 
   async function handleRevokeKey(id: string) {
-    const ok = await confirm({
+    const ok = await askConfirmation({
       title: "Revoke API key?",
       message: "The key will be removed. Any CI/CD pipeline using it will stop working.",
       confirmLabel: "Revoke key",
@@ -278,8 +281,8 @@ export default function SettingsPage() {
       username_attr: ldapUsernameAttr,
       email_attr: ldapEmailAttr,
       display_name_attr: ldapDisplayNameAttr,
-      tls_verify: ldapTlsVerify === "true",
-      use_ssl: ldapHost.startsWith("ldaps://") || ldapPort === "636",
+      tls_verify: true,
+      use_ssl: true,
       ...(ldapBindPassword ? { bind_password: ldapBindPassword } : {}),
     };
   }
@@ -371,7 +374,7 @@ export default function SettingsPage() {
   }
 
   async function handleDeleteCertificate(id: string, name: string) {
-    const ok = await confirm({
+    const ok = await askConfirmation({
       title: "Delete certificate?",
       message: `"${name}" will no longer be trusted for outbound TLS connections.`,
       confirmLabel: "Delete certificate",
@@ -385,7 +388,7 @@ export default function SettingsPage() {
   }
 
   async function handleDeleteMapping(id: string) {
-    const ok = await confirm({
+    const ok = await askConfirmation({
       title: "Delete group mapping?",
       message: "This LDAP group → role mapping will be removed.",
       confirmLabel: "Delete mapping",
@@ -520,7 +523,7 @@ export default function SettingsPage() {
                                         variant="outline"
                                         className="text-xs font-mono text-slate-600 border-slate-200"
                                       >
-                                        {app}
+                                        {accessLabel(app)}
                                       </Badge>
                                     ))}
                                   </div>
@@ -602,7 +605,7 @@ export default function SettingsPage() {
                           )}
                           {newRole !== "admin" && (
                             <p className="text-xs text-slate-400">
-                              Comma-separated or click below to select
+                              Comma-separated application names or project:NAME grants; or select below
                             </p>
                           )}
                         </div>
@@ -612,7 +615,7 @@ export default function SettingsPage() {
                       {newRole !== "admin" && (
                         <div className="space-y-1.5">
                           <Label className="text-xs font-medium text-slate-500">
-                            Quick-select apps
+                            Quick-select projects / applications
                           </Label>
                           <div className="flex flex-wrap gap-2">
                             {availableApps.map((app) => {
@@ -628,7 +631,7 @@ export default function SettingsPage() {
                                       : "bg-white text-slate-600 border-slate-200 hover:border-blue-300 hover:text-blue-600"
                                   }`}
                                 >
-                                  {app}
+                                  {accessLabel(app)}
                                 </button>
                               );
                             })}
@@ -838,15 +841,15 @@ export default function SettingsPage() {
                         </p>
                         <p className="text-xs text-slate-400 mt-0.5">
                           {ldapTlsVerify === "true"
-                            ? "The server certificate is validated against imported CAs (Settings → Certificates). Recommended."
-                            : "Certificate validation is disabled — only for dev/testing against a self-signed server."}
+                            ? "Required. The server certificate is validated against trusted CAs (Settings → Certificates)."
+                            : "The saved configuration is insecure. Import the trusted CA, then test and save to enable verification."}
                         </p>
                       </div>
                       <label className="relative inline-flex items-center cursor-pointer flex-shrink-0 mt-0.5">
                         <input
                           type="checkbox"
-                          checked={ldapTlsVerify === "true"}
-                          onChange={(e) => setLdapTlsVerify(e.target.checked ? "true" : "false")}
+                          checked={true}
+                          disabled
                           className="sr-only peer"
                         />
                         <div className="w-10 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-5 peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
@@ -1149,7 +1152,7 @@ export default function SettingsPage() {
                             <tr key={c.id} className={`border-b border-slate-100 last:border-0 ${idx % 2 === 0 ? "bg-white" : "bg-slate-50/40"}`}>
                               <td className="px-4 py-3 font-medium text-slate-800">{c.name}</td>
                               <td className="px-4 py-3 font-mono text-xs text-slate-600 max-w-xs truncate" title={c.subject || ""}>{c.subject || "—"}</td>
-                              <td className="px-4 py-3 text-xs text-slate-600">{c.not_after ? new Date(c.not_after).toLocaleDateString() : "—"}</td>
+                              <td className="px-4 py-3 text-xs text-slate-600">{c.not_after ? formatWibDate(c.not_after) : "—"}</td>
                               <td className="px-4 py-3">
                                 <Badge variant="outline" className="text-xs text-slate-600 border-slate-200">
                                   {c.usage === "all" ? "All TLS" : "LDAP"}

@@ -109,12 +109,12 @@ export function deleteTag(id: string) {
   return apiSend(`/api/tags/${id}`, "DELETE");
 }
 
-export function setTagGate(id: string, status: "pass" | "fail", note?: string) {
-  return apiSend<ImageTag>(`/api/tags/${id}/gate`, "POST", { status, note });
+export function setTagGate(id: string, status: "pass" | "fail", note?: string, quality=false) {
+  return apiSend<ImageTag>(`/api/tags/${id}/${quality?"quality-gate":"gate"}`, "POST", { status, note });
 }
 
-export function clearTagGate(id: string) {
-  return apiSend<ImageTag>(`/api/tags/${id}/gate`, "DELETE");
+export function clearTagGate(id: string, quality=false) {
+  return apiSend<ImageTag>(`/api/tags/${id}/${quality?"quality-gate":"gate"}`, "DELETE");
 }
 
 export function useScanFindings(scanId: string | undefined) {

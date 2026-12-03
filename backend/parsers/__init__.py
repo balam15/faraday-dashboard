@@ -8,13 +8,14 @@ from __future__ import annotations
 
 from typing import Callable, Dict, List
 
-from . import fortify, sarif, semgrep, trivy, zap
+from . import fortify, gitleaks, sarif, semgrep, trivy, zap
 from .base import ParsedFinding, ParseResult
 
 # Public key → parse function. Keys mirror DefectDojo's scan_type names so the
 # same CI/CD pipeline can post here unchanged.
 _REGISTRY: Dict[str, Callable[[bytes], ParseResult]] = {
     "Trivy Scan": trivy.parse,
+    "Gitleaks Scan": gitleaks.parse,
     "ZAP Scan": zap.parse,
     "SARIF": sarif.parse,
     "Fortify Scan": fortify.parse,
@@ -24,6 +25,7 @@ _REGISTRY: Dict[str, Callable[[bytes], ParseResult]] = {
 # Friendly aliases so callers can be a little loose.
 _ALIASES = {
     "trivy": "Trivy Scan",
+    "gitleaks": "Gitleaks Scan",
     "zap": "ZAP Scan",
     "owasp zap": "ZAP Scan",
     "sarif": "SARIF",

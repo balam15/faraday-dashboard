@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import ts from 'typescript';
+const source=await readFile(new URL('../src/lib/service-trend.ts',import.meta.url),'utf8');
+const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+const {serviceTrend,trendCoordinates,latestImageTag,SNAPSHOT_LIMIT}=await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+const s=(n,open,id=`snapshot-${n}`)=>({id,tag:'test-2',importedAt:new Date(Date.UTC(2026,9,15,0,n)).toISOString(),open});
+const points=serviceTrend([s(3,30),s(0,61),s(2,62),s(1,62)],'tag-1');
+assert.deepEqual(points.map(p=>p.open),[61,62,62,30]);
+assert.deepEqual(points.map(p=>p.delta),[null,1,0,-32]);
+assert.deepEqual(points.map(p=>p.change),['baseline','up','same','down']);
+assert.deepEqual(serviceTrend([s(0,0,'tag-1')],'tag-1'),[]); // legacy fallback
+assert.deepEqual(serviceTrend([s(0,0),{...s(1,1),importedAt:null},s(2,-1)],'tag-1').map(p=>p.open),[0]);
+assert.equal(trendCoordinates(serviceTrend([s(0,0)],'tag-1'))[0].x,104);
+const many=serviceTrend(Array.from({length:35},(_,i)=>s(i,i)),'tag-1');
+assert.equal(many.length,SNAPSHOT_LIMIT);assert.equal(many[0].open,11);assert.equal(many[0].delta,null);
+const coords=trendCoordinates(many);assert.equal(coords[0].x,5);assert.equal(coords.at(-1).x,203);
+assert.ok(coords.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.y>=5&&p.y<=29));
+assert.equal(latestImageTag([{id:'older',createdAt:'2026-10-15T00:00:00Z'},{id:'latest',createdAt:'2026-11-15T00:00:00Z'}]).id,'latest');
+assert.equal(latestImageTag([]),undefined);
+console.log('PASS | latest tag, ordering, delta colors, empty/fallback, single point, 24 imports, coordinates');

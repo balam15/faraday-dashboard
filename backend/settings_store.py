@@ -32,7 +32,6 @@ DEFAULTS: Dict[str, Any] = {
     "smtp_host": "",
     "smtp_port": 587,
     "smtp_user": "",
-    "smtp_password": "",
     "smtp_from": "",
     "smtp_tls": True,
 }
@@ -65,7 +64,7 @@ def public_settings(db: Session) -> Dict[str, Any]:
 def save_settings(db: Session, updates: Dict[str, Any]) -> Dict[str, Any]:
     current = get_settings(db)
     for key, value in (updates or {}).items():
-        if key not in DEFAULTS:
+        if key not in DEFAULTS and key not in _SECRET_KEYS:
             continue  # ignore unknown keys
         # Don't overwrite a stored secret with an empty value.
         if key in _SECRET_KEYS and (value is None or value == ""):

@@ -8,6 +8,8 @@ export const SEVERITY_ORDER: Severity[] = [
   "info",
 ];
 
+export function isSecurityScope(f: Finding): boolean { return f.category !== "Code Quality"; }
+
 /** Open findings are the "active" ones still needing work. */
 export function isActive(f: Finding): boolean {
   return f.status === "open";

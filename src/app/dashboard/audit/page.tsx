@@ -1,5 +1,6 @@
 "use client";
 
+import { formatWib } from "@/lib/timezone";
 import { useActivity, type ActivityItem } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -58,7 +59,7 @@ export default function AuditTrailPage() {
                           {a.actor ? `${a.actor} · ` : ""}
                           <span className="capitalize">{a.kind}</span>
                           {" · "}
-                          {new Date(a.created_at).toLocaleString()}
+                          {formatWib(a.created_at)}
                         </p>
                       </div>
                     </li>

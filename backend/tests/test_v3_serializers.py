@@ -62,4 +62,5 @@ class V3SerializerTests(unittest.TestCase):
         self.assertEqual(f['tag'],'v1')
         self.assertEqual(f['severity'],'critical')
 
-if __name__=='__main__': unittest.main()
+if __name__=='__main__':
+    unittest.main()

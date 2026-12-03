@@ -24,6 +24,9 @@ def send_email(settings: Dict, subject: str, body: str) -> bool:
     password = settings.get("smtp_password") or ""
     use_tls = bool(settings.get("smtp_tls", True))
 
+    if user and port != 465 and not use_tls:
+        return False
+
     msg = EmailMessage()
     msg["Subject"] = subject
     msg["From"] = from_addr

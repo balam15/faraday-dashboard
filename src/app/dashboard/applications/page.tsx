@@ -7,6 +7,7 @@ import { useApplications, useMe } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { projectOf } from "@/lib/project-scope";
 import { Toolbar } from "@/components/ui/toolbar";
 import { AppInventoryTable } from "@/components/app-inventory-table";
 import { UploadCloud, Search } from "lucide-react";
@@ -19,7 +20,7 @@ function ApplicationsContent() {
   const canImport = !!me?.permissions.includes("import_scans");
   const [importOpen, setImportOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [filters, setFilters] = useState<Record<string, string>>({ team: params.get("team") || "all", type: params.get("type") || "all", app: params.get("app") || "all" });
+  const [filters, setFilters] = useState<Record<string, string>>({ project: params.get("project") || "all", team: params.get("team") || "all", type: params.get("type") || "all", app: params.get("app") || "all" });
 
   const teams = useMemo(
     () => Array.from(new Set(applications.map((a) => a.team).filter(Boolean))) as string[],
@@ -32,6 +33,7 @@ function ApplicationsContent() {
 
   const q = query.trim().toLowerCase();
   const shown: Application[] = applications
+    .filter((a) => filters.project === "all" || projectOf(a.name) === filters.project)
     .filter((a) => filters.team === "all" || a.team === filters.team)
     .filter((a) => filters.type === "all" || a.type === filters.type)
     .filter((a) => filters.app === "all" || a.name === filters.app)
@@ -70,13 +72,14 @@ function ApplicationsContent() {
 
         <Toolbar
           filters={[
+            { key: "project", label: "projects", options: [...new Set(applications.map(a=>projectOf(a.name)))] },
             { key: "team", label: "teams", options: teams },
             { key: "type", label: "types", options: types },
             { key: "app", label: "applications", options: applications.map(a => a.name) },
           ]}
           values={filters}
-          onChange={(k, v) => setFilters((f) => ({ ...f, [k]: v, ...(k === "team" || k === "type" ? {app:"all"} : {}) }))}
-          onReset={() => { setFilters({ team: "all", type: "all", app:"all" }); setQuery(""); }}
+          onChange={(k, v) => setFilters((f) => ({ ...f, [k]: v, ...(k === "team" || k === "type" || k === "project" ? {app:"all"} : {}) }))}
+          onReset={() => { setFilters({ project:"all", team: "all", type: "all", app:"all" }); setQuery(""); }}
           note="Current records · all image tags"
         />
 

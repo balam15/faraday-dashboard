@@ -1,4 +1,8 @@
+"use client";
+import { useState } from "react";
+import { ServiceTrend, ServiceTrendLegend } from "@/components/service-trend";
 import Link from "next/link";
+import {projectOf,serviceOf} from "@/lib/project-scope";
 import type { Application } from "@/lib/mock-data";
 import { getRiskBadgeClass } from "@/lib/mock-data";
 import { appOpenTotal, appMitigated, appGate } from "@/lib/app-metrics";
@@ -18,53 +22,61 @@ function GatePill({ app }: { app: Application }) {
  * Application inventory table matching the v3 mockup columns:
  * Application · Type · Risk · Critical open · High open · Open · Mitigated · Gate.
  */
-export function AppInventoryTable({ apps }: { apps: Application[] }) {
+export function AppInventoryTable({ apps, analytics=false }: { apps: Application[]; analytics?:boolean }) {
+  const [page,setPage]=useState(0);
+  const pageSize=10;
+  const pageCount=Math.max(1,Math.ceil(apps.length/pageSize));
+  const safePage=Math.min(page,pageCount-1);
+  const visible=analytics?apps.slice(safePage*pageSize,(safePage+1)*pageSize):apps;
   if (apps.length === 0) {
     return <div className="py-12 text-center text-slate-400 text-sm">No applications in scope.</div>;
   }
   return (
+    <div>
     <div className="overflow-x-auto">
-      <table className="w-full text-left whitespace-nowrap">
+      <table className={`w-full text-left whitespace-nowrap ${analytics?"v32-risk-table":""}`}>
         <thead>
           <tr className="text-[11px] uppercase tracking-wide text-slate-500 bg-slate-50">
-            <th className="px-4 py-2.5 font-semibold">Application</th>
-            <th className="px-4 py-2.5 font-semibold">Type</th>
-            <th className="px-4 py-2.5 font-semibold">Risk score</th>
-            <th className="px-4 py-2.5 font-semibold">Critical open</th>
-            <th className="px-4 py-2.5 font-semibold">High open</th>
-            <th className="px-4 py-2.5 font-semibold">Open</th>
-            <th className="px-4 py-2.5 font-semibold">Mitigated</th>
-            <th className="px-4 py-2.5 font-semibold">Gate</th>
-            <th className="px-4 py-2.5 font-semibold"></th>
+            <th className="px-4 py-2.5 font-semibold">Project / Service</th>
+            {!analytics&&<th className="px-4 py-2.5 font-semibold">Type</th>}
+            <th className="px-4 py-2.5 font-semibold">Security risk</th>
+            {analytics?<th className="px-4 py-2.5 font-semibold">Security C / H</th>:<><th className="px-4 py-2.5 font-semibold">Security critical</th><th className="px-4 py-2.5 font-semibold">Security high</th></>}
+            <th className="px-4 py-2.5 font-semibold">Open (all)</th>
+            <th className="px-4 py-2.5 font-semibold">Mitigated (all)</th>
+            <th className="px-4 py-2.5 font-semibold">Quality open</th><th className="px-4 py-2.5 font-semibold">Security gate</th>
+            {analytics&&<th className="px-4 py-2.5 font-semibold">All finding trend · latest tag</th>}<th className="px-4 py-2.5 font-semibold"></th>
           </tr>
         </thead>
         <tbody>
-          {apps.map((app) => (
+          {visible.map((app) => (
             <tr key={app.id} className="border-t border-slate-100 hover:bg-slate-50/70">
               <td className="px-4 py-3">
                 <Link
                   href={`/dashboard/applications/${app.id}`}
-                  className="text-[13px] font-semibold text-slate-700 hover:text-blue-600"
+                  className="text-[13px] font-semibold text-slate-700 hover:text-blue-600 v32-service-name" title={app.name}
                 >
-                  {app.name}
+                  {serviceOf(app.name)}
                 </Link>
-                {app.team && <div className="text-xs text-slate-400">{app.team}</div>}
+                <div className="text-xs text-muted-foreground">{projectOf(app.name)}</div>
               </td>
-              <td className="px-4 py-3 text-xs capitalize text-slate-600">{app.type}</td>
+              {!analytics&&<td className="px-4 py-3 text-xs capitalize text-slate-600">{app.type}</td>}
               <td className="px-4 py-3">
                 <span className={`text-xs font-bold px-2 py-0.5 rounded ${getRiskBadgeClass(app.riskScore)}`}>
                   {app.riskScore}
                 </span>
               </td>
+              {analytics?<td className="px-4 py-3 text-xs font-semibold tabular-nums"><Link className="text-red-600 hover:underline" href={findingsHref({appId:app.id,status:"open",category:"Security scope",severity:"critical"})}>{(app.securityOpenFindings ?? app.openFindings ?? app.totalFindings).critical}</Link><span className="text-slate-300 mx-1">/</span><Link className="text-orange-600 hover:underline" href={findingsHref({appId:app.id,status:"open",category:"Security scope",severity:"high"})}>{(app.securityOpenFindings ?? app.openFindings ?? app.totalFindings).high}</Link></td>:<>
               <td className="px-4 py-3 text-xs font-semibold text-red-600 tabular-nums">
-                <Link className="hover:underline" href={findingsHref({appId:app.id,status:"open",severity:"critical"})}>{(app.openFindings ?? app.totalFindings).critical}</Link>
+                <Link className="hover:underline" href={findingsHref({appId:app.id,status:"open",category:"Security scope",severity:"critical"})}>{(app.securityOpenFindings ?? app.openFindings ?? app.totalFindings).critical}</Link>
               </td>
               <td className="px-4 py-3 text-xs font-semibold text-orange-600 tabular-nums">
-                <Link className="hover:underline" href={findingsHref({appId:app.id,status:"open",severity:"high"})}>{(app.openFindings ?? app.totalFindings).high}</Link>
+                <Link className="hover:underline" href={findingsHref({appId:app.id,status:"open",category:"Security scope",severity:"high"})}>{(app.securityOpenFindings ?? app.openFindings ?? app.totalFindings).high}</Link>
               </td>
+              </>}
               <td className="px-4 py-3 text-xs tabular-nums text-slate-700"><Link className="hover:underline" href={findingsHref({appId:app.id,status:"open"})}>{appOpenTotal(app)}</Link></td>
               <td className="px-4 py-3 text-xs tabular-nums text-slate-500"><Link className="hover:underline" href={findingsHref({appId:app.id,status:"mitigated"})}>{appMitigated(app)}</Link></td>
-              <td className="px-4 py-3"><GatePill app={app} /></td>
+              <td className="px-4 py-3 text-xs"><Link className="v3-link" href={findingsHref({appId:app.id,category:"Code Quality",status:"open"})}>{Object.values(app.qualityOpenFindings||{}).reduce((a,b)=>a+b,0)}</Link></td><td className="px-4 py-3"><GatePill app={app} /></td>
+              {analytics&&<td className="px-3 py-2 w-[236px] min-w-[216px]"><ServiceTrend app={app}/></td>}
               <td className="px-4 py-3">
                 <Link
                   href={`/dashboard/applications/${app.id}`}
@@ -77,6 +89,8 @@ export function AppInventoryTable({ apps }: { apps: Application[] }) {
           ))}
         </tbody>
       </table>
+    </div>
+    {analytics&&<div className="px-4 py-2 border-t border-slate-100"><ServiceTrendLegend/>{pageCount>1&&<div className="flex items-center justify-end gap-3 mt-2 text-xs"><span>{safePage*pageSize+1}–{Math.min(apps.length,(safePage+1)*pageSize)} of {apps.length}</span><button className="v3-link disabled:opacity-40" disabled={safePage===0} onClick={()=>setPage(safePage-1)}>Previous</button><button className="v3-link disabled:opacity-40" disabled={safePage>=pageCount-1} onClick={()=>setPage(safePage+1)}>Next</button></div>}</div>}
     </div>
   );
 }

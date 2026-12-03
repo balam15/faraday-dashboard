@@ -1,4 +1,15 @@
 import os
+import logging
+import re as _re
+from contextlib import asynccontextmanager
+from threading import BoundedSemaphore
+from fastapi import UploadFile, File, Form, Header, BackgroundTasks
+from models import Application, ImageTag, Scan, Finding, ApiKey, ScanSnapshot
+import parsers
+import ingest
+from classification import QUALITY
+import serializers
+import api_keys
 from fastapi import FastAPI, Depends, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -13,6 +24,8 @@ from models import (
 from auth import hash_password, verify_password, create_access_token, decode_token
 from ldap_auth import ldap_authenticate, resolve_role_from_groups_ex
 import permissions
+import project_access
+from display_time import WIB
 import settings_store
 import mailer
 
@@ -20,7 +33,13 @@ from fastapi.openapi.docs import get_redoc_html
 
 # Disable the built-in ReDoc route so we can pin a stable CDN bundle below.
 # FastAPI's default points at redoc@next, which is frequently broken.
-app = FastAPI(title="Vulnera Dashboard API", version="1.0.0", redoc_url=None)
+@asynccontextmanager
+async def lifespan(_app):
+    startup()
+    yield
+
+
+app = FastAPI(title="Vulnera Dashboard API", version="1.0.0", redoc_url=None, lifespan=lifespan)
 
 
 @app.get("/redoc", include_in_schema=False)
@@ -45,7 +64,6 @@ if _cors_origins:
     )
 
 
-@app.on_event("startup")
 def startup():
     init_db()
     db = SessionLocal()
@@ -107,7 +125,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     if not payload:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
     user = db.query(User).filter(User.username == payload.get("sub")).first()
-    if not user or not user.is_active:
+    if not user or not user.active:
         raise HTTPException(status_code=401, detail="User not found or inactive")
     return user
 
@@ -122,6 +140,8 @@ def require_permission(perm: str):
     """Dependency factory: allow the request only if the user's role grants
     `perm`. The admin role implicitly holds every permission."""
     def _dep(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> User:
+        if perm in {"manage_users", "manage_roles", "manage_settings"} and not project_access.unrestricted(user):
+            raise HTTPException(status_code=403, detail="Global administration requires unrestricted scope")
         if not permissions.has_permission(db, user, perm):
             raise HTTPException(status_code=403, detail=f"Missing permission: {perm}")
         return user
@@ -172,7 +192,7 @@ class UserOut(BaseModel):
     auth_type: str
     # None = all apps; [] = no access yet; [names] = specific apps.
     allowed_apps: Optional[list] = None
-    is_active: bool
+    is_active: bool = Field(validation_alias="active")
     last_login: Optional[datetime]
     created_at: datetime
 
@@ -227,7 +247,7 @@ def first_run_setup(body: SetupRequest, response: Response, db: Session = Depend
         hashed_password=hash_password(body.password),
         auth_type="local",
         role="admin",
-        is_active=True,
+        active=True,
     )
     db.add(admin)
 
@@ -254,7 +274,7 @@ def _try_local_login(db: Session, username: str, password: str) -> Optional[User
         return None
     if not verify_password(password, user.hashed_password):
         return None
-    if not user.is_active:
+    if not user.active:
         raise HTTPException(status_code=401, detail="Account disabled")
     return user
 
@@ -290,8 +310,8 @@ def _try_ldap_login(db: Session, username: str, password: str) -> Optional[User]
         )
         db.add(user)
     else:
-        if not user.is_active:
-            raise HTTPException(status_code=401, detail="Account disabled")
+        if user.auth_type != "ldap" or not user.active:
+            raise HTTPException(status_code=401, detail="Invalid credentials")
         # Only overwrite from AD when a group mapping actually matched; without
         # one, keep the admin-managed role/app access instead of resetting it.
         if matched:
@@ -384,7 +404,7 @@ def list_activity(
     # The activity feed is an org-wide audit log (imports, deletes, user/role
     # changes across every application). Users restricted to specific apps —
     # i.e. app teams — must not see other teams' activity, so they get nothing.
-    if _accessible_app_names(user) is not None:
+    if not project_access.unrestricted(user):
         return []
     rows = (
         db.query(Activity)
@@ -467,8 +487,8 @@ def create_user(body: UserCreate, db: Session = Depends(get_db), actor: User = D
 
 
 class UserAppsUpdate(BaseModel):
-    # None = all apps; [] = no access; [names] = specific applications.
-    allowed_apps: Optional[list[str]] = None
+    # Explicit null = all apps; [] = no access; names or project:<name> = grants.
+    allowed_apps: Optional[list[str]] = Field(...)
 
 
 @app.patch("/api/users/{user_id}/apps")
@@ -483,6 +503,7 @@ def update_user_apps(
         raise HTTPException(status_code=404, detail="User not found")
     user.allowed_apps = body.allowed_apps
     db.commit()
+    record_activity(db, "user", f"Updated access scope for {user.username}", actor=_.username)
     return {"ok": True}
 
 
@@ -498,7 +519,7 @@ def set_user_active(
         raise HTTPException(status_code=404, detail="User not found")
     if user.id == current_user.id and not active:
         raise HTTPException(status_code=400, detail="Cannot disable your own account")
-    user.is_active = active
+    user.active = active
     db.commit()
     return {"ok": True}
 
@@ -542,7 +563,6 @@ def delete_user(
 # Routes: Roles (manage_roles — only admin by default)
 # ─────────────────────────────────────────────
 
-import re as _re
 
 _ROLE_NAME_RE = _re.compile(r"^[a-z0-9_]{2,64}$")
 
@@ -564,7 +584,7 @@ def _role_dict(db: Session, role: Role) -> dict:
         "name": role.name,
         "description": role.description or "",
         "permissions": role.permissions or [],
-        "is_system": bool(role.is_system),
+        "is_system": bool(role.system_role),
         "user_count": user_count,
     }
 
@@ -590,7 +610,7 @@ def create_role(body: RoleIn, db: Session = Depends(get_db), actor: User = Depen
         name=name,
         description=(body.description or "")[:256],
         permissions=permissions.valid_permissions(body.permissions),
-        is_system=False,
+        system_role=False,
     )
     db.add(role)
     db.commit()
@@ -603,7 +623,7 @@ def update_role(name: str, body: RoleUpdate, db: Session = Depends(get_db), _: U
     role = db.query(Role).filter(Role.name == name).first()
     if not role:
         raise HTTPException(status_code=404, detail="Role not found")
-    if role.is_system:
+    if role.system_role:
         raise HTTPException(status_code=400, detail="System roles cannot be edited")
     if body.description is not None:
         role.description = body.description[:256]
@@ -618,7 +638,7 @@ def delete_role(name: str, db: Session = Depends(get_db), actor: User = Depends(
     role = db.query(Role).filter(Role.name == name).first()
     if not role:
         raise HTTPException(status_code=404, detail="Role not found")
-    if role.is_system:
+    if role.system_role:
         raise HTTPException(status_code=400, detail="System roles cannot be deleted")
     in_use = db.query(User).filter(User.role == name).count()
     if in_use:
@@ -649,6 +669,8 @@ def save_ldap_config(
     db: Session = Depends(get_db),
     _: User = Depends(require_permission("manage_settings")),
 ):
+    if not body.use_ssl or not body.tls_verify:
+        raise HTTPException(status_code=400, detail="LDAPS with certificate verification is required.")
     # Don't allow saving an empty / half-filled configuration.
     missing = [
         label for value, label in (
@@ -759,8 +781,8 @@ def test_ldap_connection(
         )
     try:
         tls = build_tls(db, cfg)
-        server = Server(cfg.host, port=cfg.port, use_ssl=cfg.use_ssl, tls=tls, get_info=ALL)
-        conn = Connection(server, user=cfg.bind_dn, password=cfg.bind_password, auto_bind=True)
+        server = Server(cfg.host, port=cfg.port, use_ssl=cfg.use_ssl, tls=tls, get_info=ALL, connect_timeout=10)
+        conn = Connection(server, user=cfg.bind_dn, password=cfg.bind_password, auto_bind=True, auto_referrals=False, receive_timeout=15)
         conn.unbind()
         return {"ok": True, "message": f"Bound successfully to {cfg.host}:{cfg.port} as {cfg.bind_dn}."}
     except Exception as e:
@@ -768,11 +790,11 @@ def test_ldap_connection(
         hint = ""
         low = msg.lower()
         if "certificate" in low or "ssl" in low or "tls" in low:
-            hint = " — the server certificate could not be verified. Import its CA under Settings → Certificates, or turn off certificate verification for testing."
+            hint = " — the server certificate could not be verified. Import its trusted CA under Settings → Certificates. Verification is required."
         elif "invalidcredentials" in low.replace(" ", "") or "invalid credentials" in low:
             hint = " — the service account Bind DN or password is wrong."
         elif "socket" in low or "connection" in low or "timed out" in low or "unreachable" in low:
-            hint = " — the host/port is unreachable. Check the address, firewall, and whether LDAPS (636) vs LDAP (389) is correct."
+            hint = " — the host/port is unreachable. Check the address, firewall, and confirm the configured LDAPS port (typically 636)."
         raise HTTPException(status_code=400, detail=f"LDAP connection failed: {msg}{hint}")
 
 
@@ -915,8 +937,8 @@ def update_group_mapping(
         raise HTTPException(status_code=404, detail="Mapping not found")
     if body.role is not None:
         mapping.role = body.role
-    if body.apps is not None:
-        # None (unset) means "all apps"; an empty list is honored as-is.
+    if "apps" in body.model_fields_set:
+        # Explicit null = all apps; omitted = unchanged.
         mapping.apps = body.apps
     db.commit()
     db.refresh(mapping)
@@ -977,7 +999,7 @@ def _parse_certificate(pem: str) -> dict:
         except AttributeError:
             meta["not_after"] = cert.not_valid_after
     except Exception:
-        pass
+        logging.getLogger(__name__).warning("Certificate metadata extraction failed")
     return meta
 
 
@@ -1038,33 +1060,21 @@ def health():
 # ══════════════════════════════════════════════════════════════════
 # Scan data: applications, tags, scans, findings, import, API keys
 # ══════════════════════════════════════════════════════════════════
-from fastapi import UploadFile, File, Form, Header, BackgroundTasks
 
-from models import Application, ImageTag, Scan, Finding, ApiKey, ScanSnapshot
-import parsers
-import ingest
-import serializers
-import api_keys
 
 # Capability checks are permission-based (see permissions.py); status values
 # remain a fixed enum.
 _VALID_STATUS = {"open", "mitigated", "false_positive", "accepted"}
 
 
-def _accessible_app_names(user: User) -> Optional[set]:
-    """None → all apps; otherwise the set of application NAMES the user may see.
-
-    Access is keyed by application name (which is unique and human-readable),
-    so admins configure LDAP group → app mappings with names, not UUIDs.
-    """
-    if user.role == "admin" or user.allowed_apps is None:
+def _accessible_app_names(user: User, db: Session) -> Optional[set]:
+    if project_access.unrestricted(user):
         return None
-    return set(user.allowed_apps or [])
+    return project_access.visible_names(user, (name for (name,) in db.query(Application.name).all()))
 
 
 def _app_visible(user: User, app: Application) -> bool:
-    allowed = _accessible_app_names(user)
-    return allowed is None or app.name in allowed
+    return project_access.name_allowed(user, app.name)
 
 
 def require_import(
@@ -1080,7 +1090,7 @@ def require_import(
 @app.get("/api/apps")
 def list_apps(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     # Bulk builder: one grouped aggregate instead of loading every finding.
-    return serializers.applications_list(db, _accessible_app_names(user))
+    return serializers.applications_list(db, _accessible_app_names(user, db))
 
 
 @app.get("/api/apps/{app_id}")
@@ -1171,6 +1181,55 @@ def clear_tag_gate(
     return serializers.tag_dict(tag)
 
 
+@app.post("/api/tags/{tag_id}/quality-gate")
+def set_quality_gate(
+    tag_id: str,
+    body: GateRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission("manage_findings")),
+):
+    """Mark an image tag as pass/fail for the code quality review. Only roles
+    with ``manage_findings`` (security engineer and admin) may call this."""
+    status = (body.status or "").strip().lower()
+    if status not in ("pass", "fail"):
+        raise HTTPException(status_code=400, detail="status must be 'pass' or 'fail'")
+    tag = db.query(ImageTag).filter(ImageTag.id == tag_id).first()
+    if not tag or not _app_visible(user, tag.application):
+        raise HTTPException(status_code=404, detail="Tag not found")
+
+    tag.quality_gate_status = status
+    tag.quality_gate_by = user.username
+    tag.quality_gate_at = datetime.utcnow()
+    tag.quality_gate_note = (body.note or "").strip() or None
+    db.commit()
+    db.refresh(tag)
+
+    label = f"{tag.application.name}:{tag.tag}"
+    record_activity(db, "gate", f"Quality gate: marked {label} as {status.upper()}", actor=user.username)
+    return serializers.tag_dict(tag)
+
+
+@app.delete("/api/tags/{tag_id}/quality-gate")
+def clear_quality_gate(
+    tag_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission("manage_findings")),
+):
+    """Reset an image tag's gate decision back to 'not reviewed'."""
+    tag = db.query(ImageTag).filter(ImageTag.id == tag_id).first()
+    if not tag or not _app_visible(user, tag.application):
+        raise HTTPException(status_code=404, detail="Tag not found")
+    tag.quality_gate_status = None
+    tag.quality_gate_by = None
+    tag.quality_gate_at = None
+    tag.quality_gate_note = None
+    db.commit()
+    db.refresh(tag)
+    label = f"{tag.application.name}:{tag.tag}"
+    record_activity(db, "gate", f"Cleared quality gate decision for {label}", actor=user.username)
+    return serializers.tag_dict(tag)
+
+
 @app.get("/api/gate-status")
 def gate_status(
     request: Request,
@@ -1185,7 +1244,7 @@ def gate_status(
     deploy on it. ``status`` is "pass", "fail", or null when not yet reviewed;
     ``reviewed`` is false until a security engineer/admin has decided.
     """
-    _authorize_import(request, db, x_api_key)
+    _authorize_import(request, db, x_api_key, app_name)
 
     app = db.query(Application).filter(Application.name == app_name.strip()).first()
     if not app:
@@ -1207,6 +1266,9 @@ def gate_status(
         "by": image_tag.gate_by,
         "at": serializers.iso(image_tag.gate_at),
         "note": image_tag.gate_note,
+        "quality_status": image_tag.quality_gate_status,
+        "quality_reviewed": image_tag.quality_gate_status is not None,
+        "quality_passed": image_tag.quality_gate_status == "pass",
     }
 
 
@@ -1214,10 +1276,7 @@ def gate_status(
 # ── Read: findings ────────────────────────────────────────────────
 
 def _finding_visible(user: User, finding: Finding) -> bool:
-    allowed = _accessible_app_names(user)
-    if allowed is None:
-        return True
-    return finding.scan.image_tag.application.name in allowed
+    return _app_visible(user, finding.scan.image_tag.application)
 
 
 # Stable presentation order for findings. Without this, PostgreSQL may return
@@ -1254,6 +1313,75 @@ def tag_findings(tag_id: str, db: Session = Depends(get_db), user: User = Depend
     for s in tag.scans:
         out.extend(serializers.finding_dict(f, serializers.finding_context(s, tag, tag.application)) for f in _ordered_findings(s.findings))
     return out
+
+
+@app.get("/api/tags/{tag_id}/remediation-export")
+def remediation_export(tag_id: str, response: Response, db: Session = Depends(get_db),
+                       user: User = Depends(get_current_user)):
+    tag = db.query(ImageTag).filter(ImageTag.id == tag_id).first()
+    if not tag or not _app_visible(user, tag.application):
+        raise HTTPException(status_code=404, detail="Tag not found")
+    findings = [serializers.remediation_export_dict(f)
+                for scan in tag.scans for f in _ordered_findings(scan.findings)]
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"application": tag.application.name, "tag": tag.tag,
+            "totalFindings": len(findings), "findings": findings}
+
+
+# At most one technical export per API worker; do not queue unbounded work.
+
+_technical_report_slot = BoundedSemaphore(1)
+
+
+@app.get("/api/tags/{tag_id}/technical-report")
+def technical_report(tag_id: str, app_id: str, db: Session = Depends(get_db),
+                     user: User = Depends(get_current_user)):
+    import logging
+    import re
+    import time
+    from uuid import uuid4
+    from technical_report import render_technical
+
+    request_id = uuid4().hex
+    if not _technical_report_slot.acquire(blocking=False):
+        raise HTTPException(status_code=503, detail="Technical export busy; retry shortly")
+    try:
+        started = time.monotonic()
+        tag = db.query(ImageTag).filter(
+            ImageTag.id == tag_id, ImageTag.application_id == app_id
+        ).first()
+        if not tag or not _app_visible(user, tag.application):
+            raise HTTPException(status_code=404, detail="Tag not found")
+        name = tag.application.name
+        metadata = serializers.tag_dict(tag)
+        findings = [
+            serializers.finding_dict(f, serializers.finding_context(s, tag, tag.application))
+            for s in tag.scans for f in _ordered_findings(s.findings)
+        ]
+        # Release the DB connection before CPU-intensive rendering.
+        db.close()
+        fetched = time.monotonic()
+        pdf = render_technical(name, metadata, findings)
+        elapsed = time.monotonic()
+        logging.getLogger("uvicorn.error").info(
+            "Technical PDF %s findings=%d db=%.3fs render=%.3fs bytes=%d",
+            request_id, len(findings), fetched - started, elapsed - fetched, len(pdf),
+        )
+        def safe(value: str) -> str:
+            return re.sub(r"[^a-zA-Z0-9._-]", "_", value)[:100]
+        filename = f"vulnera-technical-{safe(name)}-{safe(metadata['tag'])}-{datetime.now(WIB):%Y-%m-%d}.pdf"
+        return Response(content=pdf, media_type="application/pdf", headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "private, no-store", "X-Request-ID": request_id,
+        })
+    except HTTPException:
+        raise
+    except Exception as exc:
+        # Never include evidence or credential values in logs or HTTP errors.
+        logging.getLogger("uvicorn.error").error("Technical PDF %s failed: %s", request_id, type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Unable to generate PDF", headers={"X-Request-ID": request_id}) from None
+    finally:
+        _technical_report_slot.release()
 
 
 @app.get("/api/tags/{tag_id}/snapshots")
@@ -1299,7 +1427,7 @@ def list_findings(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    allowed = _accessible_app_names(user)
+    allowed = _accessible_app_names(user, db)
     q = (
         db.query(Finding, Scan.id, ImageTag.id, ImageTag.tag, ImageTag.digest, Application.id, Application.name, Application.team, Application.type, Scan.scanned_at)
         .join(Scan, Finding.scan_id == Scan.id)
@@ -1348,8 +1476,14 @@ def update_finding_status(
     finding = db.query(Finding).filter(Finding.id == finding_id).first()
     if not finding or not _finding_visible(user, finding):
         raise HTTPException(status_code=404, detail="Finding not found")
+    if finding.status == status:
+        return {"ok": True}
+    old_status = finding.status
     finding.status = status
+    finding.status_by = user.username
+    finding.status_at = datetime.utcnow()
     db.commit()
+    record_activity(db, "finding", f"Finding {finding.id}: {old_status} -> {status}", user.username)
     return {"ok": True}
 
 
@@ -1360,7 +1494,7 @@ def list_scanners(user: User = Depends(get_current_user)):
     return {"scan_types": parsers.available_scan_types()}
 
 
-def _authorize_import(request: Request, db: Session, x_api_key: Optional[str]) -> str:
+def _authorize_import(request: Request, db: Session, x_api_key: Optional[str], app_name: str) -> str:
     """Allow either a session user with import rights or a valid API key.
     Returns a short identity string for auditing."""
     if x_api_key:
@@ -1372,6 +1506,8 @@ def _authorize_import(request: Request, db: Session, x_api_key: Optional[str]) -
     user = get_current_user(request, db)
     if not permissions.has_permission(db, user, "import_scans"):
         raise HTTPException(status_code=403, detail="You cannot import scans")
+    if not project_access.name_allowed(user, app_name.strip()):
+        raise HTTPException(status_code=403, detail="Application outside granted scope")
     return f"user:{user.username}"
 
 
@@ -1394,9 +1530,14 @@ def import_scan(
     # Sync endpoint: Starlette runs it in a worker threadpool, so the CPU-bound
     # parse + DB writes below never block the event loop. This keeps concurrent
     # imports (continuous CI) and other requests responsive.
-    identity = _authorize_import(request, db, x_api_key)
+    if app_name.strip().startswith(project_access.PROJECT_PREFIX):
+        raise HTTPException(status_code=400, detail="Reserved application name prefix")
+    identity = _authorize_import(request, db, x_api_key, app_name)
 
-    content = file.file.read()
+    max_report_bytes = 128 * 1024 * 1024
+    content = file.file.read(max_report_bytes + 1)
+    if len(content) > max_report_bytes:
+        raise HTTPException(status_code=413, detail="Scan report exceeds 128 MiB")
     if not content:
         raise HTTPException(status_code=400, detail="Empty file")
 
@@ -1404,20 +1545,27 @@ def import_scan(
         result = parsers.parse(content, scan_type)
     except KeyError:
         raise HTTPException(status_code=400, detail=f"Unknown scan_type: {scan_type}")
-    except Exception as e:  # noqa: BLE001 - surface parse errors to the caller
-        raise HTTPException(status_code=422, detail=f"Failed to parse scan: {e}")
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Scan parser rejected report: %s", type(exc).__name__)
+        raise HTTPException(status_code=422, detail="Invalid scan report") from None
 
-    scan = ingest.persist_scan(
-        db, result,
-        app_name=app_name.strip(),
-        tag=tag.strip(),
-        digest=(digest or None),
-        scanner_override=(scanner or None),
-        scan_type_override=None,
-        app_type=app_type,
-        team=team,
-        build_id=(build_id.strip() if build_id and build_id.strip() else None),
-    )
+    if result.verified_source_scan and not identity.startswith("apikey:"):
+        raise HTTPException(status_code=403, detail="Verified source scans require a CI API key")
+    try:
+        scan = ingest.persist_scan(
+            db, result,
+            app_name=app_name.strip(),
+            tag=tag.strip(),
+            digest=(digest or None),
+            scanner_override=(scanner or None),
+            scan_type_override=None,
+            app_type=app_type,
+            team=team,
+            build_id=(build_id.strip() if build_id and build_id.strip() else None),
+        )
+    except ValueError:
+        db.rollback()
+        raise HTTPException(status_code=422, detail="Invalid or stale scan scope") from None
     via = "via API" if identity.startswith("apikey:") else "via UI"
     record_activity(
         db, "import",
@@ -1428,8 +1576,8 @@ def import_scan(
 
     # Notification email (best-effort, in the background).
     st = settings_store.get_settings(db)
-    crit = sum(1 for f in result.findings if f.severity == "critical")
-    high = sum(1 for f in result.findings if f.severity == "high")
+    crit = sum(1 for f in result.findings if f.severity == "critical" and f.category != QUALITY)
+    high = sum(1 for f in result.findings if f.severity == "high" and f.category != QUALITY)
     notify = (st.get("notify_new_critical") and crit) or (st.get("notify_new_high") and high)
     if notify and background is not None:
         subject = f"[Vulnera] {app_name.strip()}:{tag.strip()} — {crit} critical, {high} high ({scan.scanner})"
@@ -1469,7 +1617,7 @@ def scan_summary(
     """
     from sqlalchemy import func
 
-    _authorize_import(request, db, x_api_key)
+    _authorize_import(request, db, x_api_key, app_name)
 
     app = db.query(Application).filter(Application.name == app_name.strip()).first()
     if not app:
@@ -1490,16 +1638,17 @@ def scan_summary(
         return {"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0}
 
     open_sev, total_sev = _empty(), _empty()
+    security_open_sev, quality_open_sev = _empty(), _empty()
     total = open_count = mitigated = 0
     _triaged = {"mitigated", "false_positive", "accepted"}
     if scan_ids:
         agg = (
-            db.query(Finding.severity, Finding.status, func.count().label("n"))
+            db.query(Finding.severity, Finding.status, Finding.category, func.count().label("n"))
             .filter(Finding.scan_id.in_(scan_ids))
-            .group_by(Finding.severity, Finding.status)
+            .group_by(Finding.severity, Finding.status, Finding.category)
             .all()
         )
-        for severity, status, n in agg:
+        for severity, status, category, n in agg:
             total += n
             if severity in total_sev:
                 total_sev[severity] += n
@@ -1507,6 +1656,7 @@ def scan_summary(
                 open_count += n
                 if severity in open_sev:
                     open_sev[severity] += n
+                    (quality_open_sev if category == QUALITY else security_open_sev)[severity] += n
             elif status in _triaged:
                 mitigated += n
 
@@ -1520,6 +1670,8 @@ def scan_summary(
         "severity": open_sev,
         # All findings by severity regardless of triage status.
         "severity_total": total_sev,
+        "security_severity": security_open_sev,
+        "quality_severity": quality_open_sev,
     }
 
 
@@ -1535,7 +1687,7 @@ def list_api_keys(db: Session = Depends(get_db), _: User = Depends(require_permi
             "prefix": k.prefix,
             "created_at": serializers.iso(k.created_at),
             "last_used": serializers.iso(k.last_used),
-            "is_active": k.is_active,
+            "is_active": k.active,
         }
         for k in rows
     ]

@@ -27,6 +27,8 @@ export interface Finding {
   severity: Severity;
   scanner: string;
   scanType: string;
+  category?: "Security" | "Code Quality" | "Review required";
+  ruleId?: string | null;
   filePath?: string;
   lineNumber?: number;
   cwe?: string;
@@ -38,18 +40,25 @@ export interface Finding {
   stepsToReproduce?: string | null;
   severityJustification?: string | null;
   status: "open" | "mitigated" | "false_positive" | "accepted";
+  statusBy?: string | null;
+  statusAt?: string | null;
   foundAt: string;
 }
 
 export interface ScanResult {
   id: string;
   scanner: string;
-  scanType: "SAST" | "DAST" | "Image Scan" | "SCA" | "Secrets";
+  scanType: "SAST" | "DAST" | "Image Scan" | "SCA" | "Secrets" | "Code Quality" | "IaC Security";
+  coverageTypes?: string[];
   format: string;
   scannedAt: string;
   findings: SeverityCount;
   status: "completed" | "running" | "failed";
   openFindings?: SeverityCount;
+  securityOpenFindings?: SeverityCount;
+  qualityOpenFindings?: SeverityCount;
+  qualityTotal?: number;
+  reviewOpen?: number;
   mitigated?: number;
   total?: number;
   resolved?: number;
@@ -64,11 +73,19 @@ export interface ImageTag {
   scans: ScanResult[];
   totalFindings: SeverityCount;
   openFindings?: SeverityCount;
+  securityOpenFindings?: SeverityCount;
+  qualityOpenFindings?: SeverityCount;
+  qualityTotal?: number;
+  reviewOpen?: number;
   riskScore: number;
   gateStatus?: "pass" | "fail" | null;
   gateBy?: string | null;
   gateAt?: string | null;
   gateNote?: string | null;
+  qualityGateStatus?: "pass" | "fail" | null;
+  qualityGateBy?: string | null;
+  qualityGateAt?: string | null;
+  qualityGateNote?: string | null;
 }
 
 export interface Application {
@@ -82,6 +99,10 @@ export interface Application {
   riskScore: number;
   totalFindings: SeverityCount;
   openFindings?: SeverityCount;
+  securityOpenFindings?: SeverityCount;
+  qualityOpenFindings?: SeverityCount;
+  qualityTotal?: number;
+  reviewOpen?: number;
 }
 
 export function emptySeverityCount(): SeverityCount {

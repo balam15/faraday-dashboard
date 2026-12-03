@@ -9,6 +9,7 @@ import json
 from typing import List, Optional
 
 from .base import ParsedFinding, ParseResult, normalize_cwe
+from classification import classify
 
 SCANNER = "Semgrep"
 DEFAULT_SCAN_TYPE = "SAST"
@@ -39,9 +40,24 @@ def _cwe(meta: dict) -> Optional[str]:
 
 def parse(content: bytes) -> ParseResult:
     data = json.loads(content.decode("utf-8", "replace"))
+    if not isinstance(data, dict) or not isinstance(data.get("results"), list):
+        raise ValueError("Invalid Semgrep results array")
+    errors = data.get("errors", [])
+    if not isinstance(errors, list) or any(not isinstance(e, dict) for e in errors):
+        raise ValueError("Invalid Semgrep errors array")
+    if any(str(e.get("level", "")).lower() in ("error", "fatal") for e in errors):
+        raise ValueError("Semgrep fatal scanning error")
+    paths = data.get("paths") or {}
+    if not isinstance(paths, dict):
+        raise ValueError("Invalid Semgrep paths")
+    scanned = paths.get("scanned", [])
+    if not isinstance(scanned, list):
+        raise ValueError("Invalid Semgrep scanned paths")
+    # Legacy / partial reports can add positives but cannot clear absent records.
+    complete = bool(scanned) and not errors
     findings: List[ParsedFinding] = []
 
-    for r in (data.get("results") or []):
+    for r in data["results"]:
         check_id = r.get("check_id", "")
         extra = r.get("extra") or {}
         meta = extra.get("metadata") or {}
@@ -82,6 +98,11 @@ def parse(content: bytes) -> ParseResult:
 
         findings.append(ParsedFinding(
             title=title or "Semgrep finding",
+            category=classify(SCANNER, DEFAULT_SCAN_TYPE, check_id,
+                              security_signal=bool(_cwe(meta) or cve or meta.get("security-severity")
+                                                   or meta.get("owasp")
+                                                   or str(meta.get("category", "")).lower() == "security")),
+            rule_id=str(check_id)[:512] if check_id else None,
             severity=_severity(extra.get("severity")),
             file_path=path,
             line_number=line if isinstance(line, int) else None,
@@ -100,4 +121,5 @@ def parse(content: bytes) -> ParseResult:
         scanner=SCANNER,
         scan_type=DEFAULT_SCAN_TYPE,
         format=FORMAT,
+        reconcile_missing=complete,
     )

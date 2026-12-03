@@ -99,6 +99,8 @@ class ParsedFinding:
     # (e.g. a CVE, a ZAP pluginid, a SARIF ruleId). Strengthens dedup.
     unique_id: Optional[str] = None
     references: List[str] = field(default_factory=list)
+    category: Optional[str] = None
+    rule_id: Optional[str] = None
 
     def normalized(self) -> "ParsedFinding":
         self.severity = normalize_severity(self.severity)
@@ -135,3 +137,8 @@ class ParseResult:
     scanner: str
     scan_type: str          # SAST | DAST | Image Scan | SCA | Secrets
     format: str             # JSON | SARIF | XML | FPR
+
+    # Missing findings can be reconciled only from an adequately covered scan.
+    reconcile_missing: bool = True
+    # Validated CI envelope; legacy Gitleaks arrays never authorize closure.
+    verified_source_scan: Optional[dict] = None

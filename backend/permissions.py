@@ -55,12 +55,12 @@ def seed_system_roles(db: Session) -> None:
                 name=name,
                 description=spec["description"],
                 permissions=spec["permissions"],
-                is_system=True,
+                system_role=True,
             ))
         else:
             # Keep system roles canonical (e.g. admin always has all perms).
             row.permissions = spec["permissions"]
-            row.is_system = True
+            row.system_role = True
     db.commit()
 
 

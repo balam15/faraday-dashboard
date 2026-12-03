@@ -1,10 +1,15 @@
 "use client";
 
+import { formatWibDate } from "@/lib/timezone";
 import { useMemo, useState } from "react";
-import { useApplications, useMe, setTagGate, clearTagGate } from "@/lib/api";
+import { useApplications, useMe } from "@/lib/api";
 import type { Application, ImageTag } from "@/lib/mock-data";
 import { Header } from "@/components/layout/header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Toolbar } from "@/components/ui/toolbar";
+import { projectOf,serviceOf } from "@/lib/project-scope";
+import Link from "next/link";
+import { GateActions } from "@/components/gate-actions";
 import { StatCard } from "@/components/ui/stat-card";
 import { ShieldCheck, ShieldX, ShieldQuestion } from "lucide-react";
 
@@ -33,74 +38,13 @@ function GateBadge({ status }: { status?: string | null }) {
   );
 }
 
-function GateControl({
-  tag,
-  onChanged,
-}: {
-  tag: ImageTag;
-  onChanged: () => void;
-}) {
-  const [busy, setBusy] = useState(false);
-
-  async function mark(status: "pass" | "fail") {
-    let note: string | undefined;
-    if (status === "fail") {
-      note = window.prompt("Reason for failing this image tag (optional):") || undefined;
-    }
-    setBusy(true);
-    try {
-      await setTagGate(tag.id, status, note);
-      onChanged();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function clear() {
-    setBusy(true);
-    try {
-      await clearTagGate(tag.id);
-      onChanged();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="flex items-center gap-1.5">
-      <button
-        onClick={() => mark("pass")}
-        disabled={busy}
-        className="px-2 py-1 rounded-md text-[11px] font-medium bg-green-50 text-green-700 hover:bg-green-100 disabled:opacity-50"
-      >
-        Pass
-      </button>
-      <button
-        onClick={() => mark("fail")}
-        disabled={busy}
-        className="px-2 py-1 rounded-md text-[11px] font-medium bg-red-50 text-red-700 hover:bg-red-100 disabled:opacity-50"
-      >
-        Fail
-      </button>
-      {tag.gateStatus && (
-        <button
-          onClick={clear}
-          disabled={busy}
-          className="px-2 py-1 rounded-md text-[11px] font-medium bg-slate-50 text-slate-500 hover:bg-slate-100 disabled:opacity-50"
-        >
-          Clear
-        </button>
-      )}
-    </div>
-  );
-}
-
 export default function GatesPage() {
-  const { applications, reload } = useApplications();
+  const { applications, reload, loading, error } = useApplications();
+  const [filters,setFilters]=useState<Record<string,string>>({});
   const { me } = useMe();
   const canGate = !!me?.permissions.includes("manage_findings");
 
-  const rows = useMemo<Row[]>(
+  const allRows = useMemo<Row[]>(
     () =>
       applications.flatMap((app) =>
         app.imageTags.map((tag) => ({ app, tag })),
@@ -108,9 +52,11 @@ export default function GatesPage() {
     [applications],
   );
 
-  const passed = rows.filter((r) => r.tag.gateStatus === "pass").length;
-  const failed = rows.filter((r) => r.tag.gateStatus === "fail").length;
-  const pending = rows.length - passed - failed;
+  const scope=allRows.filter(r=>(!filters.project||filters.project==="all"||projectOf(r.app.name)===filters.project)&&(!filters.app||filters.app==="all"||r.app.name===filters.app));
+  const rows=scope.filter(r=>!filters.gate||filters.gate==="all"||(r.tag.gateStatus||"not reviewed")===filters.gate);
+  const passed = scope.filter((r) => r.tag.gateStatus === "pass").length;
+  const failed = scope.filter((r) => r.tag.gateStatus === "fail").length;
+  const pending = scope.length - passed - failed;
 
   return (
     <div>
@@ -118,11 +64,11 @@ export default function GatesPage() {
         title="Security Gates"
         subtitle="Pass/fail decision per image tag — set by Security & Admin, checked by CI"
       />
-      <div className="p-6 space-y-6">
+      <div className="v3-wrap p-6 space-y-4"><Toolbar filters={[{key:"project",label:"projects",options:[...new Set(applications.map(a=>projectOf(a.name)))]},{key:"app",label:"services",options:applications.filter(a=>!filters.project||filters.project==="all"||projectOf(a.name)===filters.project).map(a=>a.name)},{key:"gate",label:"gate",options:["pass","fail","not reviewed"]}]} values={filters} onChange={(k,v)=>setFilters({...filters,[k]:v,...(k==="project"?{app:"all"}:{})})} onReset={()=>setFilters({})}/>{error&&<p className="v3-error">{error}</p>}{loading&&<p className="text-sm">Loading gates…</p>}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <StatCard label="Passed" value={passed} note="Cleared to deploy" accent="green" icon={ShieldCheck} />
-          <StatCard label="Failed" value={failed} note="Blocked" accent="red" icon={ShieldX} />
-          <StatCard label="Not reviewed" value={pending} note="Awaiting decision" accent="slate" icon={ShieldQuestion} />
+          <StatCard label="Passed" value={passed} note="Cleared to deploy" accent="green" icon={ShieldCheck} onClick={()=>setFilters({...filters,gate:"pass"})} />
+          <StatCard label="Failed" value={failed} note="Blocked" accent="red" icon={ShieldX} onClick={()=>setFilters({...filters,gate:"fail"})} />
+          <StatCard label="Not reviewed" value={pending} note="Awaiting decision" accent="slate" icon={ShieldQuestion} onClick={()=>setFilters({...filters,gate:"not reviewed"})} />
         </div>
 
         {!canGate && (
@@ -150,11 +96,11 @@ export default function GatesPage() {
                 <table className="w-full text-left">
                   <thead>
                     <tr className="text-[11px] uppercase tracking-wide text-slate-500 bg-slate-50">
-                      <th className="px-4 py-2.5 font-semibold">Application</th>
+                      <th className="px-4 py-2.5 font-semibold">Project / Service</th>
                       <th className="px-4 py-2.5 font-semibold">Tag</th>
                       <th className="px-4 py-2.5 font-semibold">Risk</th>
                       <th className="px-4 py-2.5 font-semibold">Open Critical / High</th>
-                      <th className="px-4 py-2.5 font-semibold">Gate</th>
+                      <th className="px-4 py-2.5 font-semibold">Security gate</th><th className="px-4 py-2.5 font-semibold">Quality gate</th>
                       <th className="px-4 py-2.5 font-semibold">Reviewer</th>
                       {canGate && <th className="px-4 py-2.5 font-semibold">Set</th>}
                     </tr>
@@ -162,15 +108,15 @@ export default function GatesPage() {
                   <tbody>
                     {rows.map(({ app, tag }) => (
                       <tr key={tag.id} className="border-t border-slate-100 hover:bg-slate-50/70">
-                        <td className="px-4 py-3 text-[13px] font-medium text-slate-700">{app.name}</td>
+                        <td className="px-4 py-3 text-[13px] font-medium text-slate-700"><div className="text-xs text-muted-foreground">{projectOf(app.name)}</div><Link className="v3-link" href={`/dashboard/applications/${app.id}`}>{serviceOf(app.name)}</Link></td>
                         <td className="px-4 py-3 text-xs font-mono text-slate-600">{tag.tag}</td>
                         <td className="px-4 py-3 text-xs font-semibold tabular-nums text-slate-700">{tag.riskScore}</td>
                         <td className="px-4 py-3 text-xs tabular-nums">
-                          <span className="text-red-600 font-semibold">{(tag.openFindings ?? tag.totalFindings).critical}</span>
+                          <span className="text-red-600 font-semibold">{(tag.securityOpenFindings ?? tag.openFindings ?? tag.totalFindings).critical}</span>
                           <span className="text-slate-300"> / </span>
-                          <span className="text-orange-600 font-semibold">{(tag.openFindings ?? tag.totalFindings).high}</span>
+                          <span className="text-orange-600 font-semibold">{(tag.securityOpenFindings ?? tag.openFindings ?? tag.totalFindings).high}</span>
                         </td>
-                        <td className="px-4 py-3"><GateBadge status={tag.gateStatus} /></td>
+                        <td className="px-4 py-3"><GateBadge status={tag.gateStatus} /></td><td className="px-4 py-3"><GateBadge status={tag.qualityGateStatus}/><div className="text-xs text-muted-foreground">{tag.qualityGateBy||"Not reviewed"} · {Object.values(tag.qualityOpenFindings||{}).reduce((a,b)=>a+b,0)} open</div>{canGate&&<div className="mt-1"><GateActions tag={tag} appName={app.name} onChanged={reload} quality/></div>}</td>
                         <td className="px-4 py-3 text-xs text-slate-500">
                           {tag.gateBy ? (
                             <span title={tag.gateNote || ""}>
@@ -178,7 +124,7 @@ export default function GatesPage() {
                               {tag.gateAt && (
                                 <span className="text-slate-400">
                                   {" · "}
-                                  {new Date(tag.gateAt).toLocaleDateString()}
+                                  {formatWibDate(tag.gateAt)}
                                 </span>
                               )}
                             </span>
@@ -188,7 +134,7 @@ export default function GatesPage() {
                         </td>
                         {canGate && (
                           <td className="px-4 py-3">
-                            <GateControl tag={tag} onChanged={reload} />
+                            <GateActions tag={tag} appName={app.name} onChanged={reload} />
                           </td>
                         )}
                       </tr>

@@ -65,7 +65,7 @@ cat > "$WORK/trivy.json" <<'JSON'
    {"VulnerabilityID":"CVE-2023-1234","PkgName":"openssl","InstalledVersion":"3.0.2","FixedVersion":"3.0.8","Severity":"MEDIUM","Title":"OpenSSL denial of service"},
    {"VulnerabilityID":"CVE-2020-0001","PkgName":"zlib","InstalledVersion":"1.2.11","Severity":"LOW","Title":"zlib minor issue"}]},
  {"Target":"app/config/database.yml","Class":"secret","Secrets":[
-   {"RuleID":"aws-access-key-id","Category":"AWS","Severity":"CRITICAL","Title":"AWS Access Key","StartLine":15,"Match":"AKIAIOSFODNN7EXAMPLE"}]}]}
+   {"RuleID":"aws-access-key-id","Category":"AWS","Severity":"CRITICAL","Title":"AWS Access Key","StartLine":15,"Match":"[REDACTED]"}]}]}
 JSON
 
 cat > "$WORK/zap.xml" <<'XML'

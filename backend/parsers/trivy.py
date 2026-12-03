@@ -103,6 +103,7 @@ def _parse_vulnerability(vuln: dict, target: str) -> ParsedFinding:
         file_path=target or pkg or None,
         cwe=cwe,
         cve=vuln_id if str(vuln_id).startswith("CVE-") else None,
+        rule_id=str(vuln_id)[:512] if vuln_id else None,
         description="\n\n".join(desc_parts),
         remediation=remediation,
         severity_justification=_cvss_justification(vuln),
@@ -113,13 +114,15 @@ def _parse_vulnerability(vuln: dict, target: str) -> ParsedFinding:
 
 def _parse_secret(secret: dict, target: str) -> ParsedFinding:
     rule_id = secret.get("RuleID", "")
-    title = secret.get("Title") or f"Secret: {rule_id}"
+    title = "Potential hardcoded secret detected by Trivy"
     return ParsedFinding(
         title=title,
         severity=normalize_severity(secret.get("Severity")),
         file_path=target or None,
         line_number=secret.get("StartLine"),
-        description=(secret.get("Match") or "").strip(),
+        description="Potential hardcoded secret detected. Credential value is redacted; validity has not been verified.",
+        category="Security",
+        rule_id=str(rule_id)[:512] if rule_id else None,
         remediation="Remove the secret from source control and rotate the credential.",
         unique_id=f"secret:{rule_id}:{target}:{secret.get('StartLine')}",
     )
@@ -130,6 +133,7 @@ def _parse_misconfig(mc: dict, target: str) -> ParsedFinding:
     cause = (mc.get("CauseMetadata") or {})
     return ParsedFinding(
         title=mc.get("Title") or f"Misconfiguration: {mc_id}",
+        rule_id=str(mc_id)[:512] if mc_id else None,
         severity=normalize_severity(mc.get("Severity")),
         file_path=target or None,
         line_number=cause.get("StartLine"),
@@ -144,14 +148,17 @@ def parse(content: bytes) -> ParseResult:
     data = json.loads(content.decode("utf-8", "replace"))
     # Trivy schema v2 nests under "Results"; older output is a bare list.
     if isinstance(data, dict):
+        if "Results" not in data and not data.get("ArtifactType"):
+            raise ValueError("Invalid Trivy report")
         results = data.get("Results") or []
+        if not isinstance(results, list):
+            raise ValueError("Invalid Trivy results array")
         scan_type = _ARTIFACT_SCAN_TYPE.get(data.get("ArtifactType"), DEFAULT_SCAN_TYPE)
     elif isinstance(data, list):
         results = data
         scan_type = DEFAULT_SCAN_TYPE
     else:
-        results = []
-        scan_type = DEFAULT_SCAN_TYPE
+        raise ValueError("Invalid Trivy report")
 
     findings: List[ParsedFinding] = []
     for res in results:
