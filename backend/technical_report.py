@@ -237,6 +237,10 @@ def render_technical(app_name, tag, findings):
                      for suffix in ('Status', 'By', 'At')))
         writer.field(f'{label} gate note', tag.get(key + 'Note'))
     writer.field('Total findings', len(ordered))
+    open_security = [f for f in security if f.get('status') == 'open']
+    priority = Counter(f.get('severity') for f in open_security)
+    writer.field('Priority (open security)', ' | '.join(
+        f'{priority[s]} {s}' for s in SEVERITIES))
     for label, records in (('Security + Review required', security), ('Code Quality', quality)):
         writer.heading(label)
         statuses = Counter(f.get('status') for f in records)
@@ -253,6 +257,13 @@ def render_technical(app_name, tag, findings):
             ' / '.join(f'{s[0].upper()}: {scan.get("findings", {}).get(s, 0)}' for s in SEVERITIES),
         )))
     writer.lines('Evidence is literal text. Unsupported glyphs are represented as Unicode escapes.', color=MUTED)
+    recurring = [(cve, n) for cve, n in Counter(
+        f.get('cve') for f in security if f.get('cve')).most_common(12) if n > 1]
+    if recurring:
+        writer.heading('Most frequent CVEs')
+        writer.lines('Same CVE recorded against multiple packages or locations; patch once, clear many.', color=MUTED)
+        for cve, count in recurring:
+            writer.field(cve, f'{count} findings')
     if ordered:
         writer.section = 'Findings register'
         writer.new_page()
@@ -269,6 +280,8 @@ def render_technical(app_name, tag, findings):
         writer.pdf.bookmarkPage('technical-evidence', fit='FitH', top=writer.y + 10)
         writer.pdf.addOutlineEntry('Technical evidence', 'technical-evidence', level=0)
         writer.heading('Technical evidence | Complete stored findings')
+        severity_colors = {'critical': '#b92f43', 'high': '#ba5b16', 'medium': '#99700d',
+                           'low': '#3559bf', 'info': '#65748a'}
         for index, finding in enumerate(ordered, 1):
             writer.ensure(85)
             destination = f'finding-{index}'
@@ -276,19 +289,49 @@ def render_technical(app_name, tag, findings):
             writer.pdf.addOutlineEntry(literal(f"{index}. {finding.get('title') or 'Untitled finding'}").replace('\n', ' ')[:160], destination, level=1)
             writer.lines('Back to findings register', size=8, color=colors.HexColor('#2456a6'), destination=f'register-{index}')
             writer.heading(f"{index}. {finding.get('title') or 'Untitled finding'}")
+            sev = finding.get('severity')
+            # Colour-coded identity strip: severity, disposition, source, category.
+            writer.lines(
+                '  |  '.join(p for p in (
+                    _label(sev).upper(),
+                    _label(finding.get('status')).replace('_', ' ').title(),
+                    ' / '.join(p for p in (finding.get('scanner'), finding.get('scanType')) if p),
+                    _label(finding.get('category')),
+                ) if p),
+                bold=True, size=9, color=colors.HexColor(severity_colors.get(sev, '#52647a')),
+            )
+            # Compact identifier line (dim); only the parts that exist.
+            idents = '      '.join(p for p in (
+                finding.get('cve'), finding.get('cwe'),
+                f"Rule {finding['ruleId']}" if finding.get('ruleId') else None,
+                f"ID {finding['id']}" if finding.get('id') else None,
+            ) if p)
+            if idents:
+                writer.lines(idents, size=8, color=MUTED)
+            # Location folded onto one line; line number appended when present.
+            if finding.get('filePath'):
+                location = str(finding['filePath'])
+                if finding.get('lineNumber'):
+                    location += f":{finding['lineNumber']}"
+                writer.field('Location', location)
+            # Provenance only when actually recorded (skip noisy "Not recorded").
+            if finding.get('foundAt'):
+                writer.field('Found (WIB)', format_wib(finding.get('foundAt')))
+            if finding.get('statusBy') or finding.get('statusAt'):
+                writer.field('Disposition', ' | '.join(p for p in (
+                    finding.get('statusBy'),
+                    format_wib(finding['statusAt']) if finding.get('statusAt') else None,
+                ) if p))
+            writer.y -= 2
+            # The substance: full, unabridged scanner content, kept verbatim.
             for field, label in (
-                ('id', 'Finding ID'), ('severity', 'Severity'), ('category', 'Category'),
-                ('status', 'Disposition'), ('scanner', 'Scanner'), ('scanType', 'Scan type'),
-                ('ruleId', 'Rule ID'), ('cve', 'CVE'), ('cwe', 'CWE'),
-                ('filePath', 'Location'), ('lineNumber', 'Line'), ('foundAt', 'Found (WIB)'),
-                ('statusBy', 'Disposition by'), ('statusAt', 'Disposition at (WIB)'),
                 ('description', 'Description'), ('remediation', 'Remediation'),
                 ('impact', 'Impact'), ('stepsToReproduce', 'Steps to reproduce'),
                 ('severityJustification', 'Severity justification'),
             ):
-                writer.field(label, format_wib(finding.get(field)) if field in ('foundAt', 'statusAt') else finding.get(field))
+                writer.field(label, finding.get(field))
             references = finding.get('references') or []
-            if isinstance(references, list):
+            if isinstance(references, list) and references:
                 writer.field('References', '\n'.join(str(ref) for ref in references))
     else:
         writer.lines('No findings recorded. This does not establish policy compliance.')
