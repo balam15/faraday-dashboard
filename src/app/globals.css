@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "shadcn/tailwind.css";
+/* Vendored from the shadcn package (identical CSS) so the shadcn CLI — a
+   build-only tool that dragged in vulnerable transitive deps — is no longer a
+   project dependency. Appearance is unchanged. */
+@import "./shadcn-tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
 
