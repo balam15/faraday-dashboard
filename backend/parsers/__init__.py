@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Callable, Dict, List
 
-from . import fortify, gitleaks, sarif, semgrep, trivy, zap
+from . import cortex, fortify, gitleaks, sarif, semgrep, trivy, zap
 from .base import ParsedFinding, ParseResult
 
 # Public key → parse function. Keys mirror DefectDojo's scan_type names so the
@@ -20,6 +20,7 @@ _REGISTRY: Dict[str, Callable[[bytes], ParseResult]] = {
     "SARIF": sarif.parse,
     "Fortify Scan": fortify.parse,
     "Semgrep JSON Report": semgrep.parse,
+    "Cortex Scan": cortex.parse,
 }
 
 # Friendly aliases so callers can be a little loose.
@@ -34,6 +35,14 @@ _ALIASES = {
     "semgrep": "Semgrep JSON Report",
     "semgrep json report": "Semgrep JSON Report",
     "fortify": "Fortify Scan",
+    # Palo Alto Cortex Cloud / Prisma Cloud Compute / Twistlock (same format).
+    "cortex": "Cortex Scan",
+    "cortex cloud": "Cortex Scan",
+    "prisma": "Cortex Scan",
+    "prisma cloud": "Cortex Scan",
+    "prisma cloud compute": "Cortex Scan",
+    "twistlock": "Cortex Scan",
+    "twistlock image scan": "Cortex Scan",
 }
 
 
@@ -68,6 +77,15 @@ def detect(content: bytes) -> str:
             return "SARIF"
         if b'"check_id"' in low or b'"results"' in low and b'"extra"' in low:
             return "Semgrep JSON Report"
+        # Cortex/Prisma uses camelCase keys (packageName, riskFactors) and a
+        # vulnerabilityDistribution block — checked before Trivy, which also has
+        # a "vulnerabilities" array but uses PascalCase (PkgName, …).
+        if (
+            b'"riskfactors"' in low
+            or b'"packagename"' in low
+            or b'"vulnerabilitydistribution"' in low
+        ):
+            return "Cortex Scan"
         if b"schemaversion" in low or b"vulnerabilities" in low or b"results" in low:
             return "Trivy Scan"
     raise ValueError("Could not auto-detect scan format; specify scan_type")

@@ -59,6 +59,7 @@ const scannerIcons: Record<string, string> = {
   Fortify: "🛡️",
   "OWASP ZAP": "⚡",
   MegaLinter: "🔬",
+  "Cortex Cloud": "🔶",
 };
 
 function ScanRemediationStatus({ scan }: { scan: ScanResult }) {
