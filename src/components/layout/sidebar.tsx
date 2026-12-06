@@ -30,6 +30,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Separator } from "@/components/ui/separator";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 
 interface NavItem {
   title: string;
@@ -92,6 +93,7 @@ const ROLE_LABELS: Record<string, string> = {
 export function Sidebar({ docked, onToggleDock }: { docked: boolean; onToggleDock: () => void }) {
   const [hovered, setHovered] = useState(false);
   const pathname = usePathname();
+  const { confirm, ConfirmModal } = useConfirm();
   const [mobileOpen,setMobileOpen] = useState(false);
   const expanded = docked || hovered || mobileOpen;
   const [user, setUser] = useState<{
@@ -181,7 +183,15 @@ export function Sidebar({ docked, onToggleDock }: { docked: boolean; onToggleDoc
       {/* User */}
       <div className="px-3 py-4">
         <button
-          onClick={() => logout()}
+          onClick={async () => {
+            if (await confirm({
+              title: "Sign out?",
+              message: "You'll need to sign in again to access the dashboard.",
+              confirmLabel: "Sign out",
+              cancelLabel: "Cancel",
+              destructive: false,
+            })) logout();
+          }}
           className={cn("w-full flex items-center gap-3 py-2.5 rounded-lg hover:bg-[#20314b] transition-colors cursor-pointer group text-left", expanded ? "px-3" : "justify-center px-0")}
           title="Sign out"
         >
@@ -200,6 +210,7 @@ export function Sidebar({ docked, onToggleDock }: { docked: boolean; onToggleDoc
         </button>
       </div>
     </div>
+    {ConfirmModal}
     </>
   );
 }
