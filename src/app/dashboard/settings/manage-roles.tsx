@@ -122,6 +122,13 @@ export function ManageRolesSection() {
       setRoleError("Role name must be at least 2 characters.");
       return;
     }
+    const ok = await askConfirmation({
+      title: "Create role?",
+      message: `A new role "${roleForm.name.trim()}" with ${roleForm.permissions.length} permission(s) will be created.`,
+      confirmLabel: "Create role",
+      destructive: false,
+    });
+    if (!ok) return;
     setSavingRole(true);
     setRoleError("");
     try {

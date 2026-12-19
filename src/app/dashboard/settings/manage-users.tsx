@@ -32,7 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Plus, Pencil, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 
 // ── Local helpers (kept in sync with the rest of the dashboard) ──
 const ROLE_DISPLAY: Record<string, string> = {
@@ -200,6 +200,13 @@ export function ManageUsersSection() {
       setUserError("Username min 3 chars, password min 8 chars.");
       return;
     }
+    const ok = await askConfirmation({
+      title: "Create user?",
+      message: `A new ${toDisplayRole(newUser.role)} account "${newUser.username.trim()}" will be created.`,
+      confirmLabel: "Create user",
+      destructive: false,
+    });
+    if (!ok) return;
     setSavingUser(true);
     setUserError("");
     try {
@@ -243,11 +250,28 @@ export function ManageUsersSection() {
   }, [manageUser]);
 
   async function handleChangeRole(userId: string, role: string) {
+    const ok = await askConfirmation({
+      title: "Change role?",
+      message: `This account's role will be set to ${toDisplayRole(role)}.`,
+      confirmLabel: "Change role",
+      destructive: false,
+    });
+    if (!ok) return;
     await updateUserRole(userId, role);
+    setManageUser((prev) => (prev && prev.id === userId ? { ...prev, role: toDisplayRole(role) } : prev));
     reloadUsers();
   }
 
   async function handleToggleActive(userId: string, active: boolean) {
+    const ok = await askConfirmation({
+      title: active ? "Enable account?" : "Disable account?",
+      message: active
+        ? "The user will be able to sign in again."
+        : "The user will be signed out and blocked from signing in.",
+      confirmLabel: active ? "Enable account" : "Disable account",
+      destructive: !active,
+    });
+    if (!ok) return;
     await setUserActive(userId, active);
     setManageUser(null);
     reloadUsers();
@@ -268,6 +292,13 @@ export function ManageUsersSection() {
 
   async function handleSaveManageApps() {
     if (!manageUser) return;
+    const ok = await askConfirmation({
+      title: "Save access changes?",
+      message: `Application access for "${manageUser.name}" will be updated.`,
+      confirmLabel: "Save access",
+      destructive: false,
+    });
+    if (!ok) return;
     await setUserApps(manageUser.id, accessToAllowedApps(manageAccess, manageApps));
     setManageUser(null);
     reloadUsers();
@@ -466,10 +497,7 @@ export function ManageUsersSection() {
                 <Select
                   value={roleOptions.find((o) => o.label === manageUser.role)?.value ?? "viewer"}
                   onValueChange={(v) => {
-                    if (v) {
-                      handleChangeRole(manageUser.id, v);
-                      setManageUser({ ...manageUser, role: toDisplayRole(v) });
-                    }
+                    if (v) handleChangeRole(manageUser.id, v);
                   }}
                 >
                   <SelectTrigger className="border-slate-200">

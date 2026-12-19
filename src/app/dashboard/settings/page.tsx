@@ -205,6 +205,13 @@ export default function SettingsPage() {
 
   async function handleCreateKey() {
     const name = newKeyName.trim() || "CI/CD Key";
+    const ok = await askConfirmation({
+      title: "Generate API key?",
+      message: `A new API key "${name}" will be created. Copy it right away — the secret is shown only once.`,
+      confirmLabel: "Generate key",
+      destructive: false,
+    });
+    if (!ok) return;
     setCreatingKey(true);
     try {
       const res = await createApiKey(name);
@@ -290,6 +297,16 @@ export default function SettingsPage() {
   const [ldapSaveError, setLdapSaveError] = useState<string | null>(null);
 
   async function handleSave() {
+    const ok = await askConfirmation({
+      title: activeTab === "ldap" ? "Save LDAP configuration?" : "Save settings?",
+      message:
+        activeTab === "ldap"
+          ? "The directory connection settings will be updated and used for sign-in."
+          : "Your changes to the system settings will be applied.",
+      confirmLabel: "Save changes",
+      destructive: false,
+    });
+    if (!ok) return;
     setSaving(true);
     try {
       if (activeTab === "ldap") {
@@ -325,6 +342,13 @@ export default function SettingsPage() {
   }
 
   async function handleTestConnection() {
+    const ok = await askConfirmation({
+      title: "Test LDAP connection?",
+      message: "The dashboard will connect to the directory using the values in the form right now.",
+      confirmLabel: "Run test",
+      destructive: false,
+    });
+    if (!ok) return;
     setTesting(true);
     setTestResult(null);
     setTestOk(null);
@@ -341,6 +365,13 @@ export default function SettingsPage() {
   }
 
   async function handleVerifyMapping() {
+    const ok = await askConfirmation({
+      title: "Verify user mapping?",
+      message: "The dashboard will query the directory and preview which users and roles the current configuration resolves.",
+      confirmLabel: "Verify mapping",
+      destructive: false,
+    });
+    if (!ok) return;
     setVerifying(true);
     setVerifyResult(null);
     setVerifyError(null);
@@ -358,6 +389,13 @@ export default function SettingsPage() {
   async function handleAddCertificate() {
     const pem = certPem.trim();
     if (!pem) return;
+    const ok = await askConfirmation({
+      title: "Import certificate?",
+      message: `"${certName.trim() || "Imported certificate"}" will be trusted for outbound TLS connections.`,
+      confirmLabel: "Import certificate",
+      destructive: false,
+    });
+    if (!ok) return;
     setCertAdding(true);
     setCertError(null);
     try {
@@ -412,6 +450,14 @@ export default function SettingsPage() {
     const dn = newGroupDn.trim();
     if (!dn) return;
 
+    const okAdd = await askConfirmation({
+      title: "Add group mapping?",
+      message: `Members of "${dn}" will be granted the ${prettyRole(newRole)} role on sign-in.`,
+      confirmLabel: "Add mapping",
+      destructive: false,
+    });
+    if (!okAdd) return;
+
     const isAdmin = newRole === "admin";
     const appsList = isAdmin ? [] : newApps.length > 0
       ? newApps
@@ -435,11 +481,6 @@ export default function SettingsPage() {
     setNewRole("developer");
     setNewApps([]);
     setNewAppsInput("");
-  }
-
-  function appsLabel(mapping: GroupMapping): string {
-    if (mapping.role === "admin" || mapping.apps.length === 0) return "All Apps";
-    return mapping.apps.join(", ");
   }
 
   // ── Render ──────────────────────────────────────────────────────────────
