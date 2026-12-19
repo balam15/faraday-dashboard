@@ -40,6 +40,10 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# local-only build helpers (public base images; not for production / not pushed)
+/Dockerfile.local
+/Dockerfile.ci
+
 # python / backend
 __pycache__/
 *.pyc
