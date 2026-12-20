@@ -494,7 +494,7 @@ export default function SettingsPage() {
                   </CardHeader>
                   <CardContent className="px-6 pb-6 space-y-5">
                     {/* Existing mappings table */}
-                    <div className="rounded-xl border border-slate-200 overflow-hidden">
+                    <div className="rounded-xl border border-slate-200 overflow-x-auto">
                       <table className="w-full text-sm">
                         <thead>
                           <tr className="bg-slate-50 border-b border-slate-200">
@@ -599,7 +599,7 @@ export default function SettingsPage() {
                         />
                       </div>
 
-                      <div className="grid grid-cols-2 gap-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div className="space-y-1.5">
                           <Label className="text-sm font-medium text-slate-600">
                             Role
