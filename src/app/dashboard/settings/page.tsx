@@ -59,6 +59,7 @@ import {
   FolderTree,
   ChevronRight,
   Building2,
+  X,
 } from "lucide-react";
 import {
   verifyLdapMapping,
@@ -71,7 +72,7 @@ import {
   type DirectoryMember,
   type DirectoryUser,
 } from "@/lib/api";
-import { ManageUsersSection } from "./manage-users";
+import { ManageUsersSection, DirectoryUsersSection } from "./manage-users";
 import { ManageRolesSection } from "./manage-roles";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -112,6 +113,7 @@ function prettyRole(role: string): string {
 const tabs = [
   { id: "ldap", label: "LDAP / AD", icon: Server },
   { id: "users", label: "Manage Users", icon: UserCog },
+  { id: "directory", label: "Directory", icon: FolderTree },
   { id: "roles", label: "Manage Roles", icon: ShieldCheck },
   { id: "certs", label: "Certificates", icon: FileKey },
   { id: "notifications", label: "Notifications", icon: Bell },
@@ -262,7 +264,6 @@ export default function SettingsPage() {
   const [newGroupDn, setNewGroupDn] = useState("");
   const [newRole, setNewRole] = useState<GroupRole>("developer");
   const [newApps, setNewApps] = useState<string[]>([]);
-  const [newAppsInput, setNewAppsInput] = useState("");
 
   useEffect(() => {
     setGroupMappings(
@@ -459,12 +460,7 @@ export default function SettingsPage() {
     if (!okAdd) return;
 
     const isAdmin = newRole === "admin";
-    const appsList = isAdmin ? [] : newApps.length > 0
-      ? newApps
-      : newAppsInput
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean);
+    const appsList = isAdmin ? [] : newApps;
 
     try {
       await addGroupMapping({
@@ -480,7 +476,6 @@ export default function SettingsPage() {
     setNewGroupDn("");
     setNewRole("developer");
     setNewApps([]);
-    setNewAppsInput("");
   }
 
   // ── Render ──────────────────────────────────────────────────────────────
@@ -637,49 +632,56 @@ export default function SettingsPage() {
                               All Apps (Admin role)
                             </div>
                           ) : (
-                            <Input
-                              value={newAppsInput}
-                              onChange={(e) => setNewAppsInput(e.target.value)}
-                              placeholder="payment-service, auth-api, ..."
-                              className="border-slate-200 bg-white text-sm"
-                            />
-                          )}
-                          {newRole !== "admin" && (
-                            <p className="text-xs text-slate-400">
-                              Comma-separated application names or project:NAME grants; or select below
-                            </p>
+                            <Select value="" onValueChange={(v) => { if (v) handleToggleApp(v); }}>
+                              <SelectTrigger className="border-slate-200 bg-white">
+                                <SelectValue placeholder="Choose an application…" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {availableApps.filter((a) => !newApps.includes(a)).length === 0 ? (
+                                  <div className="px-2 py-1.5 text-xs text-slate-400">
+                                    {availableApps.length === 0 ? "No applications yet" : "All applications selected"}
+                                  </div>
+                                ) : (
+                                  availableApps
+                                    .filter((a) => !newApps.includes(a))
+                                    .map((app) => (
+                                      <SelectItem key={app} value={app}>
+                                        {accessLabel(app)}
+                                      </SelectItem>
+                                    ))
+                                )}
+                              </SelectContent>
+                            </Select>
                           )}
                         </div>
                       </div>
 
-                      {/* App chip multi-select (only when not Admin) */}
+                      {/* Selected applications (removable chips) */}
                       {newRole !== "admin" && (
                         <div className="space-y-1.5">
                           <Label className="text-xs font-medium text-slate-500">
-                            Quick-select projects / applications
+                            Selected applications
                           </Label>
-                          <div className="flex flex-wrap gap-2">
-                            {availableApps.map((app) => {
-                              const active = newApps.includes(app);
-                              return (
+                          {newApps.length === 0 ? (
+                            <p className="text-xs text-slate-400">
+                              No applications selected yet — this group would get no access. Pick one from the list above.
+                            </p>
+                          ) : (
+                            <div className="flex flex-wrap gap-2">
+                              {newApps.map((app) => (
                                 <button
                                   key={app}
                                   type="button"
                                   onClick={() => handleToggleApp(app)}
-                                  className={`px-2.5 py-1 rounded-full text-xs font-mono font-medium border transition-all ${
-                                    active
-                                      ? "bg-blue-600 text-white border-blue-600"
-                                      : "bg-white text-slate-600 border-slate-200 hover:border-blue-300 hover:text-blue-600"
-                                  }`}
+                                  title="Remove"
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono font-medium bg-blue-600 text-white border border-blue-600 hover:bg-blue-700 transition-colors"
                                 >
                                   {accessLabel(app)}
+                                  <X className="h-3 w-3" />
                                 </button>
-                              );
-                            })}
-                          </div>
-                          <p className="text-xs text-slate-400">
-                            Chip selection overrides the text input above.
-                          </p>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       )}
 
@@ -711,15 +713,15 @@ export default function SettingsPage() {
       <Header title="Settings" subtitle="System configuration" />
 
       <div className="p-6">
-        <div className="flex gap-6">
-          {/* Sidebar tabs */}
-          <div className="w-48 flex-shrink-0">
-            <nav className="space-y-1">
+        <div className="flex flex-col lg:flex-row gap-6">
+          {/* Settings nav — right rail on desktop (sticky), horizontal bar on mobile */}
+          <aside className="order-1 lg:order-2 w-full lg:w-52 flex-shrink-0">
+            <nav className="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible rounded-xl border border-slate-200 bg-white p-2 shadow-sm lg:sticky lg:top-6">
               {tabs.map((tab) => (
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all text-left ${
+                  className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-all text-left whitespace-nowrap ${
                     activeTab === tab.id
                       ? "bg-blue-50 text-blue-700"
                       : "text-slate-600 hover:bg-slate-100 hover:text-slate-800"
@@ -730,10 +732,10 @@ export default function SettingsPage() {
                 </button>
               ))}
             </nav>
-          </div>
+          </aside>
 
           {/* Content */}
-          <div className="flex-1 space-y-4">
+          <div className="order-2 lg:order-1 flex-1 min-w-0 space-y-4">
             {activeTab === "ldap" && (
               <>
                 {/* ── LDAP Connection ── */}
@@ -1059,9 +1061,13 @@ export default function SettingsPage() {
             )}
 
             {activeTab === "users" && (
+              <ManageUsersSection />
+            )}
+
+            {activeTab === "directory" && (
               <>
-                {/* ── User accounts (local + directory) — real management ── */}
-                <ManageUsersSection />
+                {/* ── Directory users resolved from LDAP (read-only) ── */}
+                <DirectoryUsersSection />
 
                 {/* ── Active Directory Groups browser ── */}
                 <Card className="border-0 shadow-sm">

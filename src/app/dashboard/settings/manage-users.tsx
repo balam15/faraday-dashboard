@@ -22,7 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
   Dialog,
@@ -32,7 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2, UserSearch } from "lucide-react";
 
 // ── Local helpers (kept in sync with the rest of the dashboard) ──
 const ROLE_DISPLAY: Record<string, string> = {
@@ -146,12 +146,9 @@ export function ManageUsersSection() {
   const { users, reload: reloadUsers } = useUsers();
   const { applications } = useApplications();
   const { roles: apiRoles } = useRoles();
-  const { configured: ldapConfigured, users: dirUsers, loading: dirLoading } = useDirectoryUsers();
   const { confirm: askConfirmation, ConfirmModal } = useConfirm();
 
-  // Which set of accounts to show: local (managed here) or the live directory.
-  const [userQuery,setUserQuery]=useState("");
-  const [source, setSource] = useState<"local" | "directory">("local");
+  const [userQuery, setUserQuery] = useState("");
 
   const roleOptions = useMemo(
     () => apiRoles.map((r) => ({ value: r.name, label: toDisplayRole(r.name) })),
@@ -304,81 +301,43 @@ export function ManageUsersSection() {
     reloadUsers();
   }
 
+  const filteredRows = rows.filter((u) =>
+    [u.name, u.username, u.email].join(" ").toLowerCase().includes(userQuery.toLowerCase()),
+  );
+
   return (
     <>
       <div className="flex flex-wrap gap-3 items-center justify-between mb-4">
-        <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
-          <button
-            onClick={() => setSource("local")}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
-              source === "local" ? "bg-white text-slate-800 shadow-sm" : "text-slate-500 hover:text-slate-700"
-            }`}
-          >
-            Dashboard accounts ({rows.length})
-          </button>
-          <button
-            onClick={() => setSource("directory")}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
-              source === "directory" ? "bg-white text-slate-800 shadow-sm" : "text-slate-500 hover:text-slate-700"
-            }`}
-          >
-            Directory (LDAP){ldapConfigured ? ` (${dirUsers.length})` : ""}
-          </button>
-        </div>
-        <Input aria-label="Search accounts" placeholder="Search name, username or email" value={userQuery} onChange={e=>setUserQuery(e.target.value)} className="max-w-xs bg-white"/>
-        {source === "local" && (
+        <p className="text-sm text-slate-500">
+          {rows.length} dashboard account{rows.length !== 1 ? "s" : ""}
+        </p>
+        <div className="flex items-center gap-2">
+          <Input
+            aria-label="Search accounts"
+            placeholder="Search name, username or email"
+            value={userQuery}
+            onChange={(e) => setUserQuery(e.target.value)}
+            className="w-56 max-w-full bg-white"
+          />
           <button
             onClick={() => setAddUserOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition-colors"
+            className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
           >
             <Plus className="h-4 w-4" />
             Add User
           </button>
-        )}
+        </div>
       </div>
 
-      {source === "local" ? (
       <Card className="border-0 shadow-sm">
         <CardContent className="p-0">
-          {rows.length === 0 && (
+          {rows.length === 0 ? (
             <p className="px-5 py-8 text-center text-sm text-slate-400">No users yet.</p>
+          ) : (
+            <div className="overflow-x-auto"><table className="v31-table"><thead><tr>{['Account','Username / email','Source','Role','Status','Last login','Access','Action'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{filteredRows.map(user=><tr key={user.id}><td className="font-medium">{user.name}</td><td>{user.username}<div className="text-xs text-muted-foreground">{user.email||'—'}</div></td><td>{user.authType==='ldap'?'LDAP':'Local'}</td><td><Badge variant="outline" className={roleColors[user.role]||''}>{user.role}</Badge></td><td className={user.status==='active'?'text-emerald-700':'text-slate-500'}>{user.status}</td><td>{user.lastLogin?formatWibDate(user.lastLogin):'Never'}</td><td>{user.allowedApps===null?'All applications':user.allowedApps.length?user.allowedApps.map(accessLabel).join(', '):'No access'}</td><td><button className="v3-filter !min-w-0" onClick={()=>setManageUser(user)}>Manage</button></td></tr>)}</tbody></table></div>
           )}
-          <div className="overflow-x-auto"><table className="v31-table"><thead><tr>{['Account','Username / email','Source','Role','Status','Last login','Access','Action'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.filter(u=>[u.name,u.username,u.email].join(' ').toLowerCase().includes(userQuery.toLowerCase())).map(user=><tr key={user.id}><td className="font-medium">{user.name}</td><td>{user.username}<div className="text-xs text-muted-foreground">{user.email||'—'}</div></td><td>{user.authType==='ldap'?'LDAP':'Local'}</td><td><Badge variant="outline" className={roleColors[user.role]||''}>{user.role}</Badge></td><td className={user.status==='active'?'text-emerald-700':'text-slate-500'}>{user.status}</td><td>{user.lastLogin?formatWibDate(user.lastLogin):'Never'}</td><td>{user.allowedApps===null?'All applications':user.allowedApps.length?user.allowedApps.map(accessLabel).join(', '):'No access'}</td><td><button className="v3-filter !min-w-0" onClick={()=>setManageUser(user)}>Manage</button></td></tr>)}</tbody></table></div>
         </CardContent>
       </Card>
-      ) : (
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-0">
-            {!ldapConfigured ? (
-              <div className="px-5 py-10 text-center">
-                <p className="text-sm text-slate-500">
-                  Not connected to a directory yet.
-                </p>
-                <p className="text-xs text-slate-400 mt-1">
-                  Configure and save the connection under Settings → LDAP / AD, then
-                  the users allowed to sign in will appear here automatically.
-                </p>
-              </div>
-            ) : dirLoading ? (
-              <p className="px-5 py-10 text-center text-sm text-slate-400">
-                Reading users from the directory…
-              </p>
-            ) : dirUsers.length === 0 ? (
-              <p className="px-5 py-10 text-center text-sm text-slate-400">
-                No matching directory users. Check the User Search Filter in LDAP settings.
-              </p>
-            ) : (
-              <div className="overflow-x-auto"><table className="v31-table"><thead><tr>{['Directory account','Username / email','Source','Resolved role','AD groups'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{dirUsers.filter(u=>[u.display_name,u.username,u.email].join(' ').toLowerCase().includes(userQuery.toLowerCase())).map(u=><tr key={u.dn||u.username}><td className="font-medium">{u.display_name||u.username}</td><td>{u.username}<div className="text-xs text-muted-foreground">{u.email||'—'}</div></td><td>LDAP</td><td><Badge variant="outline" className={roleColors[toDisplayRole(u.resolved_role)]||''}>{toDisplayRole(u.resolved_role)}</Badge></td><td>{u.groups_count}</td></tr>)}</tbody></table></div>
-            )}
-          </CardContent>
-        </Card>
-      )}
-      {source === "directory" && ldapConfigured && dirUsers.length > 0 && (
-        <p className="text-xs text-slate-400">
-          Live from the directory. Roles are resolved automatically from AD group
-          mappings; accounts are created on the user&apos;s first sign-in.
-        </p>
-      )}
 
       {/* Add User dialog */}
       <Dialog open={addUserOpen} onOpenChange={setAddUserOpen}>
@@ -558,5 +517,65 @@ export function ManageUsersSection() {
       </Dialog>
       {ConfirmModal}
     </>
+  );
+}
+
+/**
+ * Read-only view of the accounts the directory (LDAP/AD) resolves for sign-in.
+ * Kept separate from local account management so the two never get mixed up.
+ */
+export function DirectoryUsersSection() {
+  const { configured, users: dirUsers, loading } = useDirectoryUsers();
+  const [query, setQuery] = useState("");
+
+  const filtered = dirUsers.filter((u) =>
+    [u.display_name, u.username, u.email].join(" ").toLowerCase().includes(query.toLowerCase()),
+  );
+
+  return (
+    <Card className="border-0 shadow-sm">
+      <CardHeader className="px-6 pt-5 pb-3">
+        <CardTitle className="text-sm font-semibold text-slate-700 flex items-center gap-2">
+          <UserSearch className="h-4 w-4 text-slate-500" />
+          Directory Users
+        </CardTitle>
+        <p className="text-xs text-slate-500 mt-1">
+          Accounts the directory resolves for sign-in. Roles are assigned automatically from the
+          group mappings below; dashboard accounts are created on the user&apos;s first sign-in.
+        </p>
+      </CardHeader>
+      <CardContent className="p-0">
+        {!configured ? (
+          <div className="px-6 py-10 text-center">
+            <p className="text-sm text-slate-500">Not connected to a directory yet.</p>
+            <p className="text-xs text-slate-400 mt-1">
+              Configure and save the connection under LDAP / AD, then the users allowed to sign in
+              appear here automatically.
+            </p>
+          </div>
+        ) : loading ? (
+          <p className="px-6 py-10 text-center text-sm text-slate-400">
+            Reading users from the directory…
+          </p>
+        ) : dirUsers.length === 0 ? (
+          <p className="px-6 py-10 text-center text-sm text-slate-400">
+            No matching directory users. Check the User Search Filter in LDAP settings.
+          </p>
+        ) : (
+          <>
+            <div className="px-6 py-3 border-b border-slate-100">
+              <Input
+                aria-label="Search directory users"
+                placeholder="Search directory users"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                className="w-56 max-w-full bg-white"
+              />
+            </div>
+            <div className="overflow-x-auto"><table className="v31-table"><thead><tr>{['Directory account','Username / email','Source','Resolved role','AD groups'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{filtered.map(u=><tr key={u.dn||u.username}><td className="font-medium">{u.display_name||u.username}</td><td>{u.username}<div className="text-xs text-muted-foreground">{u.email||'—'}</div></td><td>LDAP</td><td><Badge variant="outline" className={roleColors[toDisplayRole(u.resolved_role)]||''}>{toDisplayRole(u.resolved_role)}</Badge></td><td>{u.groups_count}</td></tr>)}</tbody></table></div>
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }
