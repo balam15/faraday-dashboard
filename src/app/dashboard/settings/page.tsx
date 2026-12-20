@@ -113,9 +113,8 @@ function prettyRole(role: string): string {
 
 const tabs = [
   { id: "ldap", label: "LDAP / AD", icon: Server },
-  { id: "users", label: "Manage Users", icon: UserCog },
+  { id: "users", label: "Users & Roles", icon: UserCog },
   { id: "directory", label: "Directory", icon: FolderTree },
-  { id: "roles", label: "Manage Roles", icon: ShieldCheck },
   { id: "certs", label: "Certificates", icon: FileKey },
   { id: "notifications", label: "Notifications", icon: Bell },
   { id: "security", label: "Security", icon: ShieldCheck },
@@ -133,6 +132,8 @@ function SettingsPageInner() {
     const t = searchParams.get("tab");
     return t && tabs.some((tab) => tab.id === t) ? t : "ldap";
   });
+  // Sub-view toggle inside the merged "Users & Roles" tab.
+  const [userRolesView, setUserRolesView] = useState<"users" | "roles">("users");
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const { confirm: askConfirmation, ConfirmModal } = useConfirm();
@@ -1069,7 +1070,29 @@ function SettingsPageInner() {
             )}
 
             {activeTab === "users" && (
-              <ManageUsersSection />
+              <div className="space-y-4">
+                {/* Toggle between dashboard accounts and roles — no more duplicate tabs */}
+                <div className="flex gap-1 bg-slate-100 p-1 rounded-lg w-fit">
+                  {([
+                    { key: "users", label: "Users" },
+                    { key: "roles", label: "Roles" },
+                  ] as const).map((v) => (
+                    <button
+                      key={v.key}
+                      type="button"
+                      onClick={() => setUserRolesView(v.key)}
+                      className={`px-4 py-1.5 rounded-md text-sm font-medium transition-all ${
+                        userRolesView === v.key
+                          ? "bg-white text-slate-800 shadow-sm"
+                          : "text-slate-500 hover:text-slate-700"
+                      }`}
+                    >
+                      {v.label}
+                    </button>
+                  ))}
+                </div>
+                {userRolesView === "users" ? <ManageUsersSection /> : <ManageRolesSection />}
+              </div>
             )}
 
             {activeTab === "directory" && (
@@ -1165,12 +1188,6 @@ function SettingsPageInner() {
                 {/* ── Group → Role mapping (moved here from LDAP) ── */}
                 {groupMappingCard}
               </>
-            )}
-
-            {activeTab === "roles" && (
-              <div className="space-y-4">
-                <ManageRolesSection />
-              </div>
             )}
 
             {activeTab === "certs" && (

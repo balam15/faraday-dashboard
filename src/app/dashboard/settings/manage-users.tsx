@@ -32,7 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Plus, Trash2, UserSearch } from "lucide-react";
+import { Plus, Trash2, UserSearch, Search } from "lucide-react";
 
 // ── Local helpers (kept in sync with the rest of the dashboard) ──
 const ROLE_DISPLAY: Record<string, string> = {
@@ -312,13 +312,16 @@ export function ManageUsersSection() {
           {rows.length} dashboard account{rows.length !== 1 ? "s" : ""}
         </p>
         <div className="flex items-center gap-2">
-          <Input
-            aria-label="Search accounts"
-            placeholder="Search name, username or email"
-            value={userQuery}
-            onChange={(e) => setUserQuery(e.target.value)}
-            className="w-56 max-w-full bg-white"
-          />
+          <div className="relative w-full sm:w-80">
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+            <Input
+              aria-label="Search accounts"
+              placeholder="Search name, username or email"
+              value={userQuery}
+              onChange={(e) => setUserQuery(e.target.value)}
+              className="w-full bg-white pl-9"
+            />
+          </div>
           <button
             onClick={() => setAddUserOpen(true)}
             className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
@@ -564,13 +567,16 @@ export function DirectoryUsersSection() {
         ) : (
           <>
             <div className="px-6 py-3 border-b border-slate-100">
-              <Input
-                aria-label="Search directory users"
-                placeholder="Search directory users"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                className="w-56 max-w-full bg-white"
-              />
+              <div className="relative w-full sm:w-80">
+                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                <Input
+                  aria-label="Search directory users"
+                  placeholder="Search directory users"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  className="w-full bg-white pl-9"
+                />
+              </div>
             </div>
             <div className="overflow-x-auto"><table className="v31-table"><thead><tr>{['Directory account','Username / email','Source','Resolved role','AD groups'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{filtered.map(u=><tr key={u.dn||u.username}><td className="font-medium">{u.display_name||u.username}</td><td>{u.username}<div className="text-xs text-muted-foreground">{u.email||'—'}</div></td><td>LDAP</td><td><Badge variant="outline" className={roleColors[toDisplayRole(u.resolved_role)]||''}>{toDisplayRole(u.resolved_role)}</Badge></td><td>{u.groups_count}</td></tr>)}</tbody></table></div>
           </>
