@@ -341,7 +341,7 @@ export function ManageUsersSection() {
 
       {/* Add User dialog */}
       <Dialog open={addUserOpen} onOpenChange={setAddUserOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="text-base font-semibold text-slate-800">
               Add Local User
@@ -439,7 +439,7 @@ export function ManageUsersSection() {
 
       {/* Manage User dialog */}
       <Dialog open={!!manageUser} onOpenChange={(o) => !o && setManageUser(null)}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="text-base font-semibold text-slate-800">
               {manageUser?.name}
@@ -472,26 +472,26 @@ export function ManageUsersSection() {
                 </Select>
               </div>
 
-              <div className="flex items-end justify-between gap-3">
-                <div className="flex-1">
-                  <AppAccessSelector
-                    mode={manageAccess}
-                    apps={manageApps}
-                    availableApps={availableApps}
-                    onMode={setManageAccess}
-                    onToggleApp={(app) =>
-                      setManageApps((prev) =>
-                        prev.includes(app) ? prev.filter((a) => a !== app) : [...prev, app],
-                      )
-                    }
-                  />
+              <div className="space-y-3">
+                <AppAccessSelector
+                  mode={manageAccess}
+                  apps={manageApps}
+                  availableApps={availableApps}
+                  onMode={setManageAccess}
+                  onToggleApp={(app) =>
+                    setManageApps((prev) =>
+                      prev.includes(app) ? prev.filter((a) => a !== app) : [...prev, app],
+                    )
+                  }
+                />
+                <div className="flex justify-end">
+                  <button
+                    onClick={handleSaveManageApps}
+                    className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    Save access
+                  </button>
                 </div>
-                <button
-                  onClick={handleSaveManageApps}
-                  className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
-                >
-                  Save access
-                </button>
               </div>
 
               <div className="flex items-center justify-between pt-2 border-t border-slate-100">

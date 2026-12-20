@@ -714,8 +714,8 @@ export default function SettingsPage() {
 
       <div className="p-6">
         <div className="flex flex-col lg:flex-row gap-6">
-          {/* Settings nav — right rail on desktop (sticky), horizontal bar on mobile */}
-          <aside className="order-1 lg:order-2 w-full lg:w-52 flex-shrink-0">
+          {/* Settings nav — left rail on desktop (sticky), horizontal bar on mobile */}
+          <aside className="order-1 w-full lg:w-52 flex-shrink-0">
             <nav className="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible rounded-xl border border-slate-200 bg-white p-2 shadow-sm lg:sticky lg:top-6">
               {tabs.map((tab) => (
                 <button
@@ -735,7 +735,7 @@ export default function SettingsPage() {
           </aside>
 
           {/* Content */}
-          <div className="order-2 lg:order-1 flex-1 min-w-0 space-y-4">
+          <div className="order-2 flex-1 min-w-0 space-y-4">
             {activeTab === "ldap" && (
               <>
                 {/* ── LDAP Connection ── */}

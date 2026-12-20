@@ -39,11 +39,11 @@ export function AppInventoryTable({ apps, analytics=false }: { apps: Application
           <tr className="text-[11px] uppercase tracking-wide text-slate-500 bg-slate-50">
             <th className="px-4 py-2.5 font-semibold">Project / Service</th>
             {!analytics&&<th className="px-4 py-2.5 font-semibold">Type</th>}
-            <th className="px-4 py-2.5 font-semibold">Security risk</th>
-            {analytics?<th className="px-4 py-2.5 font-semibold">Security C / H</th>:<><th className="px-4 py-2.5 font-semibold">Security critical</th><th className="px-4 py-2.5 font-semibold">Security high</th></>}
-            <th className="px-4 py-2.5 font-semibold">Open (all)</th>
-            <th className="px-4 py-2.5 font-semibold">Mitigated (all)</th>
-            <th className="px-4 py-2.5 font-semibold">Quality open</th><th className="px-4 py-2.5 font-semibold">Security gate</th>
+            <th className="px-4 py-2.5 font-semibold text-center">Security risk</th>
+            {analytics?<th className="px-4 py-2.5 font-semibold text-center">Security C / H</th>:<><th className="px-4 py-2.5 font-semibold text-center">Security critical</th><th className="px-4 py-2.5 font-semibold text-center">Security high</th></>}
+            <th className="px-4 py-2.5 font-semibold text-center">Open (all)</th>
+            <th className="px-4 py-2.5 font-semibold text-center">Mitigated (all)</th>
+            <th className="px-4 py-2.5 font-semibold text-center">Quality open</th><th className="px-4 py-2.5 font-semibold text-center">Security gate</th>
             {analytics&&<th className="px-4 py-2.5 font-semibold">All finding trend · latest tag</th>}<th className="px-4 py-2.5 font-semibold"></th>
           </tr>
         </thead>
@@ -60,22 +60,22 @@ export function AppInventoryTable({ apps, analytics=false }: { apps: Application
                 <div className="text-xs text-muted-foreground">{projectOf(app.name)}</div>
               </td>
               {!analytics&&<td className="px-4 py-3 text-xs capitalize text-slate-600">{app.type}</td>}
-              <td className="px-4 py-3">
+              <td className="px-4 py-3 text-center">
                 <span className={`text-xs font-bold px-2 py-0.5 rounded ${getRiskBadgeClass(app.riskScore)}`}>
                   {app.riskScore}
                 </span>
               </td>
-              {analytics?<td className="px-4 py-3 text-xs font-semibold tabular-nums"><Link className="text-red-600 hover:underline" href={findingsHref({appId:app.id,status:"open",category:"Security scope",severity:"critical"})}>{(app.securityOpenFindings ?? app.openFindings ?? app.totalFindings).critical}</Link><span className="text-slate-300 mx-1">/</span><Link className="text-orange-600 hover:underline" href={findingsHref({appId:app.id,status:"open",category:"Security scope",severity:"high"})}>{(app.securityOpenFindings ?? app.openFindings ?? app.totalFindings).high}</Link></td>:<>
-              <td className="px-4 py-3 text-xs font-semibold text-red-600 tabular-nums">
+              {analytics?<td className="px-4 py-3 text-xs font-semibold tabular-nums text-center"><Link className="text-red-600 hover:underline" href={findingsHref({appId:app.id,status:"open",category:"Security scope",severity:"critical"})}>{(app.securityOpenFindings ?? app.openFindings ?? app.totalFindings).critical}</Link><span className="text-slate-300 mx-1">/</span><Link className="text-orange-600 hover:underline" href={findingsHref({appId:app.id,status:"open",category:"Security scope",severity:"high"})}>{(app.securityOpenFindings ?? app.openFindings ?? app.totalFindings).high}</Link></td>:<>
+              <td className="px-4 py-3 text-xs font-semibold text-red-600 tabular-nums text-center">
                 <Link className="hover:underline" href={findingsHref({appId:app.id,status:"open",category:"Security scope",severity:"critical"})}>{(app.securityOpenFindings ?? app.openFindings ?? app.totalFindings).critical}</Link>
               </td>
-              <td className="px-4 py-3 text-xs font-semibold text-orange-600 tabular-nums">
+              <td className="px-4 py-3 text-xs font-semibold text-orange-600 tabular-nums text-center">
                 <Link className="hover:underline" href={findingsHref({appId:app.id,status:"open",category:"Security scope",severity:"high"})}>{(app.securityOpenFindings ?? app.openFindings ?? app.totalFindings).high}</Link>
               </td>
               </>}
-              <td className="px-4 py-3 text-xs tabular-nums text-slate-700"><Link className="hover:underline" href={findingsHref({appId:app.id,status:"open"})}>{appOpenTotal(app)}</Link></td>
-              <td className="px-4 py-3 text-xs tabular-nums text-slate-500"><Link className="hover:underline" href={findingsHref({appId:app.id,status:"mitigated"})}>{appMitigated(app)}</Link></td>
-              <td className="px-4 py-3 text-xs"><Link className="v3-link" href={findingsHref({appId:app.id,category:"Code Quality",status:"open"})}>{Object.values(app.qualityOpenFindings||{}).reduce((a,b)=>a+b,0)}</Link></td><td className="px-4 py-3"><GatePill app={app} /></td>
+              <td className="px-4 py-3 text-xs tabular-nums text-slate-700 text-center"><Link className="hover:underline" href={findingsHref({appId:app.id,status:"open"})}>{appOpenTotal(app)}</Link></td>
+              <td className="px-4 py-3 text-xs tabular-nums text-slate-500 text-center"><Link className="hover:underline" href={findingsHref({appId:app.id,status:"mitigated"})}>{appMitigated(app)}</Link></td>
+              <td className="px-4 py-3 text-xs text-center"><Link className="v3-link" href={findingsHref({appId:app.id,category:"Code Quality",status:"open"})}>{Object.values(app.qualityOpenFindings||{}).reduce((a,b)=>a+b,0)}</Link></td><td className="px-4 py-3 text-center"><GatePill app={app} /></td>
               {analytics&&<td className="px-3 py-2 w-[236px] min-w-[216px]"><ServiceTrend app={app}/></td>}
               <td className="px-4 py-3">
                 <Link
