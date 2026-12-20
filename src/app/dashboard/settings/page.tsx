@@ -595,7 +595,7 @@ export default function SettingsPage() {
                           value={newGroupDn}
                           onChange={(e) => setNewGroupDn(e.target.value)}
                           placeholder="CN=Infosec-Team,OU=Groups,DC=maybank,DC=com"
-                          className="border-slate-200 font-mono text-sm bg-white"
+                          className="border-slate-200 bg-white"
                         />
                       </div>
 
@@ -787,7 +787,7 @@ export default function SettingsPage() {
                         value={ldapBaseDn}
                         onChange={(e) => setLdapBaseDn(e.target.value)}
                         placeholder="DC=example,DC=com"
-                        className="border-slate-200 font-mono text-sm"
+                        className="border-slate-200"
                       />
                     </div>
 
@@ -799,7 +799,7 @@ export default function SettingsPage() {
                         value={ldapBindDn}
                         onChange={(e) => setLdapBindDn(e.target.value)}
                         placeholder="CN=svc-account,DC=example,DC=com"
-                        className="border-slate-200 font-mono text-sm"
+                        className="border-slate-200"
                       />
                     </div>
 
@@ -824,7 +824,7 @@ export default function SettingsPage() {
                         value={ldapUserFilter}
                         onChange={(e) => setLdapUserFilter(e.target.value)}
                         placeholder="(&(objectClass=user)(memberOf=CN=...))"
-                        className="border-slate-200 font-mono text-sm"
+                        className="border-slate-200"
                       />
                       <p className="text-xs text-slate-400">
                         LDAP filter to restrict which users can log in
@@ -850,7 +850,7 @@ export default function SettingsPage() {
                           value={ldapUsernameAttr}
                           onChange={(e) => setLdapUsernameAttr(e.target.value)}
                           placeholder="sAMAccountName"
-                          className="border-slate-200 font-mono text-sm"
+                          className="border-slate-200"
                         />
                       </div>
                       <div className="space-y-1.5">
@@ -861,7 +861,7 @@ export default function SettingsPage() {
                           value={ldapEmailAttr}
                           onChange={(e) => setLdapEmailAttr(e.target.value)}
                           placeholder="mail"
-                          className="border-slate-200 font-mono text-sm"
+                          className="border-slate-200"
                         />
                       </div>
                       <div className="space-y-1.5">
@@ -872,7 +872,7 @@ export default function SettingsPage() {
                           value={ldapDisplayNameAttr}
                           onChange={(e) => setLdapDisplayNameAttr(e.target.value)}
                           placeholder="displayName"
-                          className="border-slate-200 font-mono text-sm"
+                          className="border-slate-200"
                         />
                       </div>
                     </div>
