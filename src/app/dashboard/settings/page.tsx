@@ -636,7 +636,7 @@ export default function SettingsPage() {
                               <SelectTrigger className="border-slate-200 bg-white">
                                 <SelectValue placeholder="Choose an application…" />
                               </SelectTrigger>
-                              <SelectContent>
+                              <SelectContent className="min-w-[20rem] max-w-[90vw]">
                                 {availableApps.filter((a) => !newApps.includes(a)).length === 0 ? (
                                   <div className="px-2 py-1.5 text-xs text-slate-400">
                                     {availableApps.length === 0 ? "No applications yet" : "All applications selected"}
