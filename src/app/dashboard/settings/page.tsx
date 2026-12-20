@@ -3,7 +3,8 @@
 import { formatWibDate } from "@/lib/timezone";
 import { accessOptions, accessLabel } from "@/lib/project-scope";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   useLdapConfig,
   useGroupMappings,
@@ -123,15 +124,14 @@ const tabs = [
 
 // ─── Page ────────────────────────────────────────────────────────────────────
 
-export default function SettingsPage() {
+function SettingsPageInner() {
   // Allow deep-linking to a specific tab via ?tab=<id> (e.g. from Integrations → "Manage API keys").
-  // Read the param during initial state so the first render already lands on the right tab (no flash).
+  // useSearchParams gives the correct value on the first render (even during client-side navigation),
+  // so the page lands straight on the right tab with no flash of the default LDAP tab.
+  const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState(() => {
-    try {
-      const t = new URLSearchParams(window.location.search).get("tab");
-      if (t && tabs.some((tab) => tab.id === t)) return t;
-    } catch { /* ignore */ }
-    return "ldap";
+    const t = searchParams.get("tab");
+    return t && tabs.some((tab) => tab.id === t) ? t : "ldap";
   });
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -1645,5 +1645,13 @@ export default function SettingsPage() {
       </div>
       {ConfirmModal}
     </div>
+  );
+}
+
+export default function SettingsPage() {
+  return (
+    <Suspense fallback={<div><Header title="Settings" subtitle="System configuration" /></div>}>
+      <SettingsPageInner />
+    </Suspense>
   );
 }
