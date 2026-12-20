@@ -69,7 +69,7 @@ export default function IntegrationsPage() {
               <code className="text-xs bg-slate-100 px-1.5 py-0.5 rounded">GET /api/gate-status</code>.
             </p>
             <Link
-              href="/dashboard/settings"
+              href="/dashboard/settings?tab=api"
               className="inline-flex items-center gap-1 text-sm font-medium text-blue-600 hover:underline"
             >
               Manage API keys in Settings

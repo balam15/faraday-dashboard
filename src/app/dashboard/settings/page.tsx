@@ -125,6 +125,13 @@ const tabs = [
 
 export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState("ldap");
+  // Allow deep-linking to a specific tab via ?tab=<id> (e.g. from Integrations → "Manage API keys").
+  useEffect(() => {
+    try {
+      const t = new URLSearchParams(window.location.search).get("tab");
+      if (t && tabs.some((tab) => tab.id === t)) setActiveTab(t);
+    } catch { /* ignore */ }
+  }, []);
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const { confirm: askConfirmation, ConfirmModal } = useConfirm();
